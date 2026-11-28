@@ -178,7 +178,7 @@ npm run typecheck
 ```
 
 The forkrail platform (router, runtime, CLI, the AWS scripts) is a separate
-repo, [soorower/forkrail-cli](https://github.com/soorower/forkrail-cli). This one is
+repo, [forkrail/forkrail](https://github.com/forkrail/forkrail). This one is
 usually checked out inside it as `web/`, which that repo ignores; it reads the
 same S3 state and ClickHouse tables the CLI does, and needs nothing else from it.
 
@@ -197,7 +197,7 @@ through forkrail's control function (below):
 
 It needs what the CLI needs: an `aws login --profile forkrail` session (or
 `FORKRAIL_AWS_PROFILE`), and this machine's address allowed on the analytics
-box (`deploy/aws/analytics.sh allow-me` in forkrail-cli). If either is missing the page says
+box (`deploy/aws/analytics.sh allow-me` in forkrail/forkrail). If either is missing the page says
 so. `FORKRAIL_DATA=sample npm run dev` runs on seeded sample data
 instead (`server/sample.ts`, `lib/data/fixtures.ts`), with a "Sample data" badge.
 
@@ -243,7 +243,7 @@ tens of milliseconds; the log search, which isn't cached, about a second.
 Promote, instant rollback, redeploy, a project's function settings (memory,
 max duration, concurrent compute) and its env vars (add, replace, remove, import a `.env`)
 go through forkrail's control function, `forkrail-control` (`crates/control`
-and `deploy/install/control.yaml` in forkrail-cli), with
+and `deploy/install/control.yaml` in forkrail/forkrail), with
 `server/control.ts`. The dashboard's role (`forkrail-dashboard`) can only read
 and invoke that function; the function holds the rights to publish and to
 decrypt env values, runs the CLI's own code, never returns a value, and logs
@@ -268,7 +268,7 @@ serves production, follows a git branch's newest ready preview, or redirects
 to another of the project's domains, and `*.example.com` covers one label
 below it. Adding, removing, changing what one does and Check again go through
 the control function's `domains` action (`domainsOp` in `lib/api.ts`,
-`crates/cli/src/domains.rs` in forkrail-cli); the CLI signed in sends the
+`crates/cli/src/domains.rs` in forkrail/forkrail); the CLI signed in sends the
 same ops to `POST /api/v1/domains`. A viewer looks, a developer may also ask
 for a check, and the rest is a member's (`server/roles.ts`).
 
@@ -311,7 +311,7 @@ deployment gets on a schedule: `crons` and `schedules` in the project's
 config, read by the control function's `schedules` action (`list`), with each
 one's state and next runs. Run now, turning one on or off, and Disable all /
 Enable all are its other ops (`schedulesOp` in `lib/api.ts`,
-`crates/cli/src/schedules.rs` in forkrail-cli); the CLI signed in sends
+`crates/cli/src/schedules.rs` in forkrail/forkrail); the CLI signed in sends
 the same ops to `POST /api/v1/schedules`. Anyone looks; the rest is a
 member's, since schedules run on production (`server/roles.ts`).
 
@@ -474,7 +474,7 @@ the sample server's memory, so the guide can be tried on the other sites.
 
 ## Notifications, email and webhooks
 
-The sender function, `forkrail-notify` (`deploy/notify` in forkrail-cli),
+The sender function, `forkrail-notify` (`deploy/notify` in forkrail/forkrail),
 does every sending: notifications, verification links, webhook deliveries. It
 writes what the pages read into the dashboard's table (`server/web-table.ts`
 lists the items), and the dashboard asks it for tests and what SES says
@@ -506,7 +506,7 @@ restart starts over, and nothing is sent.
 ## Accounts
 
 People sign in with GitHub, through the install's own GitHub App (`forkrail git
-setup` in forkrail-cli makes it; `docs/deploying.md` there has the user's
+setup` in forkrail/forkrail makes it; `docs/deploying.md` there has the user's
 side). The pieces:
 
 - `server/auth.ts`: the gate every request passes (`src/start.ts`), the
@@ -527,7 +527,7 @@ side). The pieces:
   `/forkrail/web/`, which the dashboard's role may decrypt and nothing else of
   the key), GitHub's web flow with PKCE, and username look-ups.
 - `server/web-table.ts`: the dashboard's own DynamoDB table, `forkrail-web`
-  (`deploy/install/web.yaml` in forkrail-cli: on demand, its own key,
+  (`deploy/install/web.yaml` in forkrail/forkrail: on demand, its own key,
   35 days of point-in-time recovery, deletion protection, and a resource
   policy that admits only the dashboard's role and the install's
   administrators). Every item has a `pk` and an `sk`; sessions and tokens also
@@ -636,7 +636,7 @@ The dashboard is a forkrail project (`forkrail-web`), deployed the way any
 user's TanStack Start site is: `forkrail deploy` builds it with Nitro's
 node-server preset, runs `.output/server/index.mjs` on forkrail's Node runtime
 on Lambda, and uploads `.output/public/` to S3, where the routers serve it
-before the function. `deploy/aws/dashboard.sh` in forkrail-cli does it:
+before the function. `deploy/aws/dashboard.sh` in forkrail/forkrail does it:
 
 ```sh
 deploy/aws/dashboard.sh setup          # once: its IAM role and egress

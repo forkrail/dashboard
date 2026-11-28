@@ -8,7 +8,9 @@ import { Screenshot } from '#/site/landing/Screenshot'
 
 /* ── The platform name in the headline changes every few seconds (the one thing that moves by itself) ── */
 
-const WORDS = ['Vercel.', 'Netlify.']
+const WORDS = ['Vercel.', 'Netlify.', 'Render.', 'Railway.', 'Heroku.', 'Northflank.']
+/** What screen readers hear in place of the moving word. */
+const SPOKEN = 'Vercel, Netlify, Render, Railway, Heroku and Northflank.'
 const WORD_MS = 2800
 
 function RotatingWord() {
@@ -26,7 +28,7 @@ function RotatingWord() {
           {w}
         </span>
       ))}
-      <span className="sr-only">{WORDS[0]}</span>
+      <span className="sr-only">{SPOKEN}</span>
       <span aria-hidden="true" className="relative overflow-hidden pb-[0.08em] [grid-area:1/1]">
         {/* a new key remounts the word, which slides up into place (site.css) */}
         <span key={WORDS[index]} className="site-word block text-left text-signal-ink">
@@ -64,7 +66,8 @@ export function HeroSection() {
             <ArrowRight className="size-3 transition-transform group-hover:translate-x-0.5" />
           </Link>
 
-          <h1 className="font-statement mt-5 text-[clamp(2rem,3.9vw,3.1rem)] leading-[1.1] text-foreground">
+          {/* lg:-mr-10 lets the headline use the empty gutter beside it, so "to Northflank." still fits on the first line */}
+          <h1 className="font-statement mt-5 text-[clamp(2rem,3.9vw,3.1rem)] leading-[1.1] text-foreground lg:-mr-10">
             The true alternative to <RotatingWord />
             <br />
             <span className="text-muted-foreground">Open source, on your own AWS.</span>

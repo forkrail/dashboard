@@ -6,7 +6,7 @@ import { createFileRoute } from '@tanstack/react-router'
  * it). A site page (server/site.ts): on the dashboard's own address it moves to the site's, and a
  * self-hosted dashboard, which has no site, has none.
  */
-export const INSTALL_SCRIPT = 'https://github.com/soorower/forkrail-cli/releases/latest/download/install.sh'
+export const INSTALL_SCRIPT = 'https://github.com/forkrail/forkrail/releases/latest/download/install.sh'
 
 const handle = () => new Response(null, { status: 302, headers: { location: INSTALL_SCRIPT, 'cache-control': 'public, max-age=300' } })
 

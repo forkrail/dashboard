@@ -21,7 +21,7 @@ export const Route = createFileRoute('/_app/new')({
 
 type Template = { id: string; icon: typeof Server; title: string; body: string; runtime: string; name: string; soon?: boolean }
 
-/** Their files are in forkrail-cli's templates/ folder (crates/cli/src/templates.rs). */
+/** Their files are in forkrail/forkrail's templates/ folder (crates/cli/src/templates.rs). */
 const TEMPLATES: Template[] = [
   { id: 'fastapi', icon: Server, title: 'FastAPI', body: 'A Python API with an ASGI app in api/main.py.', runtime: 'Python 3.13', name: 'my-fastapi' },
   { id: 'node', icon: FileCode2, title: 'Node.js HTTP server', body: 'A plain node:http server in server.mjs. Express, Hono and Fastify work the same way.', runtime: 'Node.js 24', name: 'my-node-api' },

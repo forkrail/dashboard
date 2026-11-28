@@ -57,7 +57,7 @@ export const DOC_PAGES: DocPage[] = [
             type: 'callout',
             tone: 'note',
             title: 'Public beta',
-            body: 'forkrail is in public beta. Install it yourself with one command or the Mac app (see the Quickstart); releases are on GitHub at `github.com/soorower/forkrail-cli`. It runs in the AWS regions you choose.',
+            body: 'forkrail is in public beta. Install it yourself with one command or the Mac app (see the Quickstart); releases are on GitHub at `github.com/forkrail/forkrail`. It runs in the AWS regions you choose.',
           },
         ],
       },

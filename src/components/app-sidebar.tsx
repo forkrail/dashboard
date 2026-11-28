@@ -427,7 +427,7 @@ function UserMenu() {
               </Link>
             </DropdownMenuItem>
             <DropdownMenuItem asChild>
-              <a href="https://github.com/soorower/forkrail-cli/blob/main/docs/deploying.md" target="_blank" rel="noreferrer">
+              <a href="https://github.com/forkrail/forkrail/blob/main/docs/deploying.md" target="_blank" rel="noreferrer">
                 <BookOpen />
                 Docs
               </a>

@@ -1,7 +1,7 @@
 /*
  * Notifications, the team's email and its webhooks, in the dashboard's table
  * (`web-table.ts` lists the items). The sender function, `forkrail-notify`
- * (deploy/notify in forkrail-cli), writes the notifications and the
+ * (deploy/notify in forkrail/forkrail), writes the notifications and the
  * webhooks' deliveries and does every sending; this server reads them, keeps
  * each person's settings, and asks the sender for tests (`notifier.ts`).
  *

@@ -10,4 +10,4 @@ export const WINDOWS_INSTALL_COMMAND = 'irm https://forkrail.com/install.ps1 | i
 export const MAC_DOWNLOAD = '/download/mac'
 
 /** The public repository: releases, the installer and the Mac app. */
-export const GITHUB_URL = 'https://github.com/soorower/forkrail-cli'
+export const GITHUB_URL = 'https://github.com/forkrail/forkrail'

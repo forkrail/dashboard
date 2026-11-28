@@ -6,7 +6,7 @@ import { createFileRoute } from '@tanstack/react-router'
  * Invoke-RestMethod follows it and hands the script to Invoke-Expression as text. A site page
  * (server/site.ts).
  */
-export const WINDOWS_INSTALL_SCRIPT = 'https://github.com/soorower/forkrail-cli/releases/latest/download/install.ps1'
+export const WINDOWS_INSTALL_SCRIPT = 'https://github.com/forkrail/forkrail/releases/latest/download/install.ps1'
 
 const handle = () => new Response(null, { status: 302, headers: { location: WINDOWS_INSTALL_SCRIPT, 'cache-control': 'public, max-age=300' } })
 

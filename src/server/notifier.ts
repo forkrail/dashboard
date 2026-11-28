@@ -1,5 +1,5 @@
 /*
- * The sender function, `forkrail-notify` (deploy/notify in forkrail-cli):
+ * The sender function, `forkrail-notify` (deploy/notify in forkrail/forkrail):
  * it sends the install's email and webhook deliveries, and answers what SES
  * says of a domain. The dashboard asks it a few things and waits for each
  * answer; everything else it does on its own (it writes the notifications and

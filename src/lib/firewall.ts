@@ -1,6 +1,6 @@
 /*
  * A project's firewall as the pages see it: the configuration's shape
- * (crates/common/src/firewall.rs in forkrail-cli), what the control
+ * (crates/common/src/firewall.rs in forkrail/forkrail), what the control
  * function answers (crates/cli/src/firewall.rs), what the access log says the
  * firewall did with each request, and the ops checked before anything goes
  * to the control function, which checks them again. Nothing here reaches AWS:

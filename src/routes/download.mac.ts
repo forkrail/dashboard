@@ -5,7 +5,7 @@ import { createFileRoute } from '@tanstack/react-router'
  * newest release's Forkrail.dmg on GitHub. A redirect like `/install` (routes/install.ts), and a
  * site page as it is (server/site.ts).
  */
-export const MAC_APP = 'https://github.com/soorower/forkrail-cli/releases/latest/download/Forkrail.dmg'
+export const MAC_APP = 'https://github.com/forkrail/forkrail/releases/latest/download/Forkrail.dmg'
 
 const handle = () => new Response(null, { status: 302, headers: { location: MAC_APP, 'cache-control': 'public, max-age=300' } })
 

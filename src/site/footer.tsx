@@ -76,7 +76,7 @@ export function Footer() {
         </div>
 
         <div className="mt-14 flex flex-col gap-4 border-t border-border pt-6 text-xs text-subtle sm:flex-row sm:items-center sm:justify-between">
-          <span>© 2026 forkrail. Vercel and Netlify are trademarks of their owners.</span>
+          <span>© 2026 forkrail. Vercel, Netlify, Render, Railway, Heroku and Northflank are trademarks of their owners.</span>
           <div className="flex items-center gap-5">
             <a
               href={GITHUB_URL}

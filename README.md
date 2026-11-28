@@ -10,7 +10,7 @@
 <h1 align="center">forkrail dashboard</h1>
 
 <p align="center">
-  The dashboard for <a href="https://github.com/soorower/forkrail-cli">forkrail</a>, the open-source Vercel and Netlify alternative that runs in your own AWS account.<br>
+  The dashboard for <a href="https://github.com/forkrail/forkrail">forkrail</a>, the open-source Vercel and Netlify alternative that runs in your own AWS account.<br>
   Projects, deployments, logs, observability, firewall, usage and spend limits, in one place.
 </p>
 
@@ -27,7 +27,7 @@
   &nbsp;·&nbsp;
   <a href="https://forkrail.com/docs"><b>Docs</b></a>
   &nbsp;·&nbsp;
-  <a href="https://github.com/soorower/forkrail-cli#quickstart"><b>Install forkrail</b></a>
+  <a href="https://github.com/forkrail/forkrail#quickstart"><b>Install forkrail</b></a>
   &nbsp;·&nbsp;
   <a href="docs/design.md"><b>How it's built</b></a>
 </p>
@@ -66,7 +66,7 @@ It also serves [forkrail.com](https://forkrail.com)'s landing page and docs (`sr
 
 ## Using it
 
-You don't need to build or host this repository yourself. `forkrail install` deploys the dashboard into your AWS account along with the rest of forkrail, at `https://dashboard.<your-domain>`, and every forkrail release includes it already built. Start with the [quickstart](https://github.com/soorower/forkrail-cli#quickstart).
+You don't need to build or host this repository yourself. `forkrail install` deploys the dashboard into your AWS account along with the rest of forkrail, at `https://dashboard.<your-domain>`, and every forkrail release includes it already built. Start with the [quickstart](https://github.com/forkrail/forkrail#quickstart).
 
 ## Develop
 
@@ -88,7 +88,7 @@ FORKRAIL_DATA=sample DASHBOARD_PUBLIC_SITE=127.0.0.1:3040 npm run dev
 
 The site is then on `http://127.0.0.1:3040` and the dashboard on `http://localhost:3040`.
 
-To try your changes on a real install, deploy this folder as a forkrail project the way any site is deployed: `forkrail deploy` builds it with Nitro and runs it on forkrail's Node runtime. `deploy/aws/dashboard.sh` in the [forkrail repository](https://github.com/soorower/forkrail-cli) does it with the role and settings the dashboard needs.
+To try your changes on a real install, deploy this folder as a forkrail project the way any site is deployed: `forkrail deploy` builds it with Nitro and runs it on forkrail's Node runtime. `deploy/aws/dashboard.sh` in the [forkrail repository](https://github.com/forkrail/forkrail) does it with the role and settings the dashboard needs.
 
 ## How it's built
 
