@@ -1,0 +1,31 @@
+/*
+ * Every request the server answers passes through here: no framing by other
+ * sites, CSRF checks for server functions (what Start does by default when this
+ * file doesn't exist), then the sign-in gate (`server/auth.ts`). Static files are
+ * served before this, by the router from S3 or by Nitro, and need no session.
+ */
+
+import { createCsrfMiddleware, createMiddleware, createStart } from '@tanstack/react-start'
+
+const csrf = createCsrfMiddleware({ filter: (ctx) => ctx.handlerType === 'serverFn' })
+
+const gate = createMiddleware().server(async ({ request, pathname, next, handlerType }) => {
+  const auth = await import('./server/auth.ts')
+  return (await auth.gate(request, pathname, handlerType)) ?? next()
+})
+
+// No page here is another site's to frame. Every deployed app shares the dashboard's site, so a
+// frame on one could slip a one-click approval (a terminal sign-in, a deploy) under a signed-in
+// person's pointer. A response whose headers are fixed (a fetched one) is left as it is.
+const unframed = createMiddleware().server(async ({ next }) => {
+  const result = await next()
+  try {
+    result.response?.headers.set('x-frame-options', 'DENY')
+    result.response?.headers.append('content-security-policy', "frame-ancestors 'none'")
+    // A tab the dashboard opens (an app, a deployment) can't reach back into it through `window.opener`.
+    result.response?.headers.set('cross-origin-opener-policy', 'same-origin')
+  } catch {}
+  return result
+})
+
+export const startInstance = createStart(() => ({ requestMiddleware: [unframed, csrf, gate] }))
