@@ -257,7 +257,18 @@ export async function current(): Promise<Viewer> {
 export async function need(min: Role = 'viewer'): Promise<Viewer> {
   const viewer = await current()
   if (!allows(viewer.role, min)) throw new Error(tooLittle(viewer.role, min))
+  await viewOnly(min)
   return viewer
+}
+
+/**
+ * With demo values or blur on and changes not allowed (lib/view-mode.ts), a change is
+ * refused whoever asks: anything that needs more than a viewer, sent as a POST.
+ */
+async function viewOnly(min: Role) {
+  if (min === 'viewer') return
+  const demo = await import('./demo.ts')
+  if (demo.refusesChange()) throw new Error(demo.VIEW_ONLY_MESSAGE)
 }
 
 /**
@@ -275,6 +286,7 @@ export async function needNow(min: Role = 'viewer'): Promise<Viewer> {
   if (!account) throw new Error('Sign in again')
   const viewer = viewerOf(account)
   if (!allows(viewer.role, min)) throw new Error(tooLittle(viewer.role, min))
+  await viewOnly(min)
   return viewer
 }
 
@@ -420,10 +432,19 @@ export async function gate(request: Request, pathname: string, handlerType: stri
   const site = await import('./site.ts')
   const host = hostOf(request)
   const reading = request.method === 'GET' || request.method === 'HEAD'
+  if (handlerType !== 'serverFn') {
+    const discovery = await import('./site-discovery.ts')
+    const found = discovery.serveDiscovery(request, pathname, host)
+    if (found) return found
+  }
   if (site.isPublicHost(host)) {
     // Its pages are anyone's; anything else there (sign-in, the dashboard) is the dashboard's, at the dashboard's address.
     if (handlerType !== 'serverFn' && reading && (pathname === '/' || site.sitePage(pathname))) return null
     return toDashboard(request, pathname, handlerType)
+  }
+  if (handlerType !== 'serverFn' && reading && pathname === '/robots.txt') {
+    // The dashboard's own address, and every preview of it, stay out of search engines.
+    return new Response('User-agent: *\nDisallow: /\n', { headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'public, max-age=3600' } })
   }
   if (handlerType !== 'serverFn' && site.sitePage(pathname)) {
     // On the dashboard's address the site's pages move to the site's; with no site, there are none.

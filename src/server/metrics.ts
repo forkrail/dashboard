@@ -5,9 +5,9 @@
  * for public traffic. Prices are the CLI's too (lib/usage.ts).
  */
 
-import type { AppLine, LineFacet, LineFilters, LineStats, LogFacet, LogFilters, LogLine, LogRow, LogUpdate, Observability, OutgoingCall, Range, RequestLog, RouteStat, SeriesPoint, Share, Usage, UsageItem } from '../lib/data/types.ts'
+import type { AppLine, LineFacet, LineFilters, LineStats, LogFacet, LogFilters, LogLine, LogRow, LogUpdate, Observability, OutgoingCall, Range, RequestLog, RouteStat, SeriesPoint, Share, Usage, UsageAloneSlice, UsageItem, UsageProjectBreakdown, UsageQuery, UsageSlice } from '../lib/data/types.ts'
 import { RAN_CODE, SERVER_FN_PREFIX } from '../lib/data/types.ts'
-import { USAGE_ITEMS } from '../lib/usage.ts'
+import { USAGE_ITEMS, daysInCalendarMonthOf, filterUsage, resolveUsageWindow } from '../lib/usage.ts'
 import { CACHE_RESULTS, type CacheSplit, type StartStats } from '../lib/next.ts'
 import { MW_RESULTS, SERVED, noneMw, noneServed, type CachePaths, type ExternalStats, type FunctionStats, type MiddlewareStats, type MwResult, type RequestStats, type Served } from '../lib/observability.ts'
 import { freeAllowances, type Meter } from '../lib/allowances.ts'
@@ -1152,6 +1152,7 @@ export async function lineStats(opts: { project?: string; from: number; to: numb
 type UsageRow = {
   day: string
   project: string
+  deployment: string
   requests: number
   bytes_out: number
   bytes_in: number
@@ -1178,81 +1179,60 @@ const hasTunnelColumns = cached(60_000, async () => {
 })
 
 /**
- * Month-to-date traffic and billed function time, by day and project: the two
- * rollups, nothing raw.
- *
- * Origin transfer is what the routers counted on each worker's connection,
- * from the first hour that has such a count (`counted_from`; every router
- * starts counting at the same release). Before that hour it's the request and
- * response bodies, which is all there was. A worker's bytes are counted when
- * it ends, a few minutes after they crossed at most, so the look-back of a day
- * is only there to find a count that began in an earlier month. Without the
- * columns (`tunnel` false) it's bodies throughout.
+ * Traffic and billed function time over `[from, to)`, by day, project and
+ * deployment: the two rollups, nothing raw.
  */
 const usageSql = (tunnel: boolean) => `WITH
     ${
       tunnel
         ? `(SELECT ifNull(minOrNull(c.hour), toDateTime('2100-01-01 00:00:00', 'UTC'))
         FROM forkrail.invocations_1h AS c
-        WHERE c.hour >= fromUnixTimestamp64Milli({from:Int64}, 'UTC') - INTERVAL 1 DAY AND c.tunnel_bytes_in + c.tunnel_bytes_out > 0)`
+        WHERE c.hour >= fromUnixTimestamp64Milli({from:Int64}, 'UTC') - INTERVAL 1 DAY AND c.hour < fromUnixTimestamp64Milli({to:Int64}, 'UTC') AND c.tunnel_bytes_in + c.tunnel_bytes_out > 0)`
         : `toDateTime('2100-01-01 00:00:00', 'UTC')`
     } AS counted_from,
-    req AS (SELECT toString(toDate(r.minute)) AS d, r.project AS p, sum(r.requests) AS requests, sum(r.bytes_out) AS bytes_out, sum(r.bytes_in) AS bytes_in,
+    req AS (SELECT toString(toDate(r.minute)) AS d, r.project AS p, r.deployment AS dep, sum(r.requests) AS requests, sum(r.bytes_out) AS bytes_out, sum(r.bytes_in) AS bytes_in,
                    sumIf(r.bytes_out + r.bytes_in, r.minute < counted_from) AS hop_bodies
             FROM forkrail.requests_1m AS r
-            WHERE r.minute >= fromUnixTimestamp64Milli({from:Int64}, 'UTC') AND r.entry = 'https'
-            GROUP BY d, p),
-    inv AS (SELECT toString(toDate(i.hour)) AS d, i.project AS p, sum(i.invocations) AS invocations,
+            WHERE r.minute >= fromUnixTimestamp64Milli({from:Int64}, 'UTC') AND r.minute < fromUnixTimestamp64Milli({to:Int64}, 'UTC') AND r.entry = 'https'
+            GROUP BY d, p, dep),
+    inv AS (SELECT toString(toDate(i.hour)) AS d, i.project AS p, i.deployment AS dep, sum(i.invocations) AS invocations,
                    sum(i.duration_ms * i.memory_mb) / 1024 / 1000 AS gb_s,
                    ${tunnel ? 'sum(i.tunnel_bytes_out)' : '0'} AS hop_out, ${tunnel ? 'sum(i.tunnel_bytes_in)' : '0'} AS hop_in
             FROM forkrail.invocations_1h AS i
-            WHERE i.hour >= fromUnixTimestamp64Milli({from:Int64}, 'UTC')
-            GROUP BY d, p)
-  SELECT if(req.p != '', req.d, inv.d) AS day, if(req.p != '', req.p, inv.p) AS project,
+            WHERE i.hour >= fromUnixTimestamp64Milli({from:Int64}, 'UTC') AND i.hour < fromUnixTimestamp64Milli({to:Int64}, 'UTC')
+            GROUP BY d, p, dep)
+  SELECT if(req.p != '', req.d, inv.d) AS day, if(req.p != '', req.p, inv.p) AS project, if(req.p != '', req.dep, inv.dep) AS deployment,
          req.requests AS requests, req.bytes_out AS bytes_out, req.bytes_in AS bytes_in,
          inv.invocations AS invocations, inv.gb_s AS gb_s,
          req.hop_bodies AS hop_bodies, inv.hop_out AS hop_out, inv.hop_in AS hop_in
-  FROM req FULL OUTER JOIN inv ON req.d = inv.d AND req.p = inv.p
+  FROM req FULL OUTER JOIN inv ON req.d = inv.d AND req.p = inv.p AND req.dep = inv.dep
   WHERE project != ''`
 
 /** Response bodies by the hour, to set beside what the network counted in the same hour. */
 const HOURLY_SQL = `SELECT toUnixTimestamp(toStartOfHour(r.minute)) * 1000 AS t, sum(r.bytes_out) AS bytes_out
   FROM forkrail.requests_1m AS r
-  WHERE r.minute >= fromUnixTimestamp64Milli({from:Int64}, 'UTC') AND r.entry = 'https'
+  WHERE r.minute >= fromUnixTimestamp64Milli({from:Int64}, 'UTC') AND r.minute < fromUnixTimestamp64Milli({to:Int64}, 'UTC') AND r.entry = 'https'
   GROUP BY t`
 
 /**
- * The same requests with a worker each, as functions are usually billed: every
- * request's own time (all of it but the wait for a worker) at its deployment's
- * memory size, and how many requests that is, since each would be an
- * invocation. An estimate from the rollups: a request's time includes sending
- * the response, which a worker of its own wouldn't always wait for.
+ * The same requests with a worker each, as functions are usually billed.
  */
-const ALONE_SQL = `SELECT sum(greatest(toInt64(r.t_ms) - toInt64(r.q_ms), 0) * m.mb) / 1024 / 1000 AS gb_s, sum(r.n) AS requests
-  FROM (SELECT deployment AS d, sum(total_ms) AS t_ms, sum(queue_ms) AS q_ms, sum(requests) AS n
+const ALONE_SQL = `SELECT r.project AS project, r.d AS deployment, sum(greatest(toInt64(r.t_ms) - toInt64(r.q_ms), 0) * m.mb) / 1024 / 1000 AS gb_s, sum(r.n) AS requests
+  FROM (SELECT project, deployment AS d, sum(total_ms) AS t_ms, sum(queue_ms) AS q_ms, sum(requests) AS n
         FROM forkrail.requests_1m
-        WHERE minute >= fromUnixTimestamp64Milli({from:Int64}, 'UTC')
-        GROUP BY d) AS r
+        WHERE minute >= fromUnixTimestamp64Milli({from:Int64}, 'UTC') AND minute < fromUnixTimestamp64Milli({to:Int64}, 'UTC')
+        GROUP BY project, d) AS r
   INNER JOIN (SELECT deployment AS d, max(memory_mb) AS mb
               FROM forkrail.invocations_1h
-              WHERE hour >= fromUnixTimestamp64Milli({from:Int64}, 'UTC')
-              GROUP BY d) AS m ON m.d = r.d`
+              WHERE hour >= fromUnixTimestamp64Milli({from:Int64}, 'UTC') AND hour < fromUnixTimestamp64Milli({to:Int64}, 'UTC')
+              GROUP BY d) AS m ON m.d = r.d
+  GROUP BY project, deployment`
 
-/**
- * The month's image resizes and what the routers' response cache served, by
- * day and project, from the request log itself (no rollup has the outcome):
- * only image requests and the cache's are counted. A resize is an image the
- * optimizer made (`image_miss`, or `image_stale` made again behind the old
- * one); an image served from what was kept is `image_hit` or `image_stale`.
- * With the store's `cache` column, the cache's own renders (behind a stale
- * page, or for another router) are its writes; without it, what it served
- * (outcome `cache`) is all that's known.
- */
-async function imagesAndCache(from: number) {
+async function imagesAndCache(from: number, to: number) {
   const c16 = await c16Columns().catch(() => ({ cache: false, middleware: false, skew: false }))
   const detailed = c16.cache
-  const rows = await query<{ day: string; project: string; resizes: number; images_served: number; served: number; stale: number; prerender: number; renders: number; looked: number }>(
-    `SELECT toString(toDate(q.time)) AS day, q.project AS project,
+  const rows = await query<{ day: string; project: string; environment: string; resizes: number; images_served: number; served: number; stale: number; prerender: number; renders: number; looked: number }>(
+    `SELECT toString(toDate(q.time)) AS day, q.project AS project, if(q.environment = 'preview', 'preview', 'production') AS environment,
             countIf(q.outcome IN ('image_miss', 'image_stale')) AS resizes,
             countIf(q.outcome IN ('image_hit', 'image_stale')) AS images_served,
             countIf(q.outcome = 'cache'${detailed ? " AND q.cache IN ('HIT', 'STALE', 'PRERENDER')" : ''}) AS served,
@@ -1261,10 +1241,10 @@ async function imagesAndCache(from: number) {
             ${detailed ? "countIf(q.cache IN ('background', 'peer'))" : '0'} AS renders,
             ${detailed ? "countIf(q.cache NOT IN ('', 'background', 'peer'))" : "countIf(q.outcome = 'cache')"} AS looked
      FROM forkrail.requests AS q
-     WHERE q.time >= fromUnixTimestamp64Milli({from:Int64}, 'UTC')
+     WHERE q.time >= fromUnixTimestamp64Milli({from:Int64}, 'UTC') AND q.time < fromUnixTimestamp64Milli({to:Int64}, 'UTC')
        AND (startsWith(q.outcome, 'image_') OR q.outcome = 'cache'${detailed ? " OR q.cache != ''" : ''})
-     GROUP BY day, project`,
-    { from },
+     GROUP BY day, project, environment`,
+    { from, to },
   )
   return { rows, detailed }
 }
@@ -1272,6 +1252,7 @@ async function imagesAndCache(from: number) {
 /** A day and project's row with what the network counted shared out to it. */
 type Metered = UsageRow & {
   t: number
+  env: 'production' | 'preview'
   /** Bytes sent to callers: the bodies, and this row's share of the headers, encryption and connections around them. */
   wire_out: number
   /** Its share of what the global network billed that day. */
@@ -1290,47 +1271,47 @@ const MEASURE: Record<string, (u: Metered, price: number) => { quantity: number;
 
 const perGb = (v: number) => `$${Number.isInteger(Math.round(v * 1e6) / 1e4) ? v.toFixed(2) : Number(v.toFixed(4))} per GB`
 
-export async function usage(now: number): Promise<Usage> {
-  const d = new Date(now)
-  const from = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1)
-  const daysInMonth = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate()
-  const days = Array.from({ length: daysInMonth }, (_, i) => from + i * DAY)
-  const [grid, hourly, alone, fixed, network, kept, own, db, pics, bill] = await Promise.all([
-    // If the rollup's columns can't be listed, the bodies stand, as before there were any.
+const round6 = (v: number) => (v === 0 ? 0 : Math.round(v * 1e6) / 1e6)
+
+export async function usage(now: number, filter?: UsageQuery): Promise<Usage> {
+  const w = resolveUsageWindow(filter, now)
+  const { from, to, days, daysInMonth, isCurrentMonth, complete } = w
+
+  const [grid, hourly, alone, targets, fixed, network, kept, own, db, pics, bill] = await Promise.all([
     hasTunnelColumns()
       .catch(() => false)
-      .then((tunnel) => query<UsageRow>(usageSql(tunnel), { from })),
-    query<{ t: number; bytes_out: number }>(HOURLY_SQL, { from }),
-    query<{ gb_s: number; requests: number }>(ALONE_SQL, { from }).catch(() => []),
-    // Without the account's facts the fixed items fall back to their list price, and transfer to the request logs.
+      .then((tunnel) => query<UsageRow>(usageSql(tunnel), { from, to })),
+    query<{ t: number; bytes_out: number }>(HOURLY_SQL, { from, to }),
+    query<{ project: string; deployment: string; gb_s: number; requests: number }>(ALONE_SQL, { from, to }).catch(() => []),
+    deploymentTargets().catch(() => new Map<string, string>()),
     fixedParts(daysInMonth).catch(() => null),
-    networkTraffic(from).then((n) => ({ read: true, traffic: n })).catch(() => ({ read: false, traffic: null })),
-    // What's kept and forkrail's own functions are read from the account too: without them their items aren't listed.
-    stored(from).catch(() => null),
-    ownFunctions(from).catch(() => null),
-    // The state table and the dashboard's own, once the install has them.
-    databaseUse(from).catch(() => null),
-    // Image resizes and the response cache: left out if the log can't be read for them.
-    imagesAndCache(from).catch(() => null),
-    // The whole account's use, for the free allowances: without it the rest of the account is taken to use none.
-    accountUse(from, now).catch(() => null),
+    networkTraffic(from, to).then((n) => ({ read: true, traffic: n })).catch(() => ({ read: false, traffic: null })),
+    stored(from, to).catch(() => null),
+    ownFunctions(from, to).catch(() => null),
+    databaseUse(from, to).catch(() => null),
+    imagesAndCache(from, to).catch(() => null),
+    accountUse(from, to).catch(() => null),
   ])
+
+  const envOf = (deployment: string): 'production' | 'preview' => (targets.get(deployment) === 'preview' ? 'preview' : 'production')
 
   // What the network counted beyond the bodies, and what the global network billed, by day.
   const bodies = new Map(hourly.map((h) => [h.t, h.bytes_out ?? 0]))
   const extra = new Map<number, number>()
   const billed = new Map<number, { bytes: number; usd: number }>()
   for (const h of network.traffic?.hours ?? []) {
+    if (h.t < from || h.t >= to) continue
     const t = Math.floor(h.t / DAY) * DAY
-    // An hour in which requests still came in beside the accelerator has more in the logs than it counted: the logs stand.
     extra.set(t, (extra.get(t) ?? 0) + Math.max(0, h.out - (bodies.get(h.t) ?? 0)))
     const b = billed.get(t) ?? { bytes: 0, usd: 0 }
     billed.set(t, { bytes: b.bytes + h.billed, usd: b.usd + h.usd })
   }
 
-  const rows: Metered[] = grid.map((r) => ({
+  const allRows: Metered[] = grid.map((r) => ({
     day: r.day,
     project: r.project,
+    deployment: r.deployment ?? '',
+    env: envOf(r.deployment ?? ''),
     t: Date.parse(`${r.day}T00:00:00Z`),
     requests: r.requests ?? 0,
     bytes_out: r.bytes_out ?? 0,
@@ -1345,9 +1326,8 @@ export async function usage(now: number): Promise<Usage> {
     net_usd: 0,
   }))
   const byDay = new Map<number, Metered[]>()
-  for (const r of rows) byDay.set(r.t, [...(byDay.get(r.t) ?? []), r])
+  for (const r of allRows) byDay.set(r.t, [...(byDay.get(r.t) ?? []), r])
   for (const [t, list] of byDay) {
-    // The overhead is per request (a handshake, headers), so it's shared by requests; the network's bill then follows the bytes.
     const requests = list.reduce((a, r) => a + r.requests, 0)
     if (requests > 0) for (const r of list) r.wire_out += ((extra.get(t) ?? 0) * r.requests) / requests
     const wire = list.reduce((a, r) => a + r.wire_out, 0)
@@ -1357,61 +1337,119 @@ export async function usage(now: number): Promise<Usage> {
         r.net_bytes = b && wire > 0 ? (b.bytes * r.wire_out) / wire : 0
         r.net_usd = b && wire > 0 ? (b.usd * r.wire_out) / wire : 0
       } else {
-        // The accelerator's counts couldn't be read: every body's bytes at the commonest price.
         r.net_bytes = r.bytes_out
         r.net_usd = (r.bytes_out / GB) * (USAGE_ITEMS.find((i) => i.key === 'network-transfer')?.price ?? 0)
       }
     }
   }
 
-  // Costs count from the first day with traffic: in forkrail's first month that's after the 1st.
+  // Per-project totals and compact (project, env, item) daily slices for instant client-side filtering.
+  const prodByProject = new Map<string, number>()
+  const prevByProject = new Map<string, number>()
+  const totalByProject = new Map<string, number>()
+  const meterKeys = Object.keys(MEASURE)
+  const priceByKey = new Map(USAGE_ITEMS.map((i) => [i.key, i.price]))
+
+  const sliceMap = new Map<string, UsageSlice>()
+  const addSlice = (project: string, sliceEnv: UsageSlice['env'], item: string, dayIdx: number, qty: number, usd: number) => {
+    if (dayIdx < 0 || dayIdx >= days.length || (qty === 0 && usd === 0)) return
+    const key = `${project}\0${sliceEnv}\0${item}`
+    let s = sliceMap.get(key)
+    if (!s) {
+      s = { project, env: sliceEnv, item, dailyQuantity: days.map(() => 0), daily: days.map(() => 0) }
+      sliceMap.set(key, s)
+    }
+    s.dailyQuantity[dayIdx] += qty
+    s.daily[dayIdx] += usd
+  }
+
+  for (const r of allRows) {
+    const k = Math.round((r.t - from) / DAY)
+    let u = 0
+    for (const mk of meterKeys) {
+      const m = MEASURE[mk](r, priceByKey.get(mk) ?? 0)
+      u += m.usd
+      addSlice(r.project, r.env, mk, k, m.quantity, m.usd)
+    }
+    if (r.env === 'preview') prevByProject.set(r.project, (prevByProject.get(r.project) ?? 0) + u)
+    else prodByProject.set(r.project, (prodByProject.get(r.project) ?? 0) + u)
+    totalByProject.set(r.project, (totalByProject.get(r.project) ?? 0) + u)
+  }
+
+  const picRows = pics?.rows ?? []
+  const imgPrice = priceByKey.get('images') ?? 0
+  for (const r of picRows) {
+    const k = Math.round((Date.parse(`${r.day}T00:00:00Z`) - from) / DAY)
+    const sliceEnv: 'production' | 'preview' = r.environment === 'preview' ? 'preview' : 'production'
+    const resizes = Number(r.resizes)
+    if (resizes > 0) {
+      const u = resizes * imgPrice
+      addSlice(r.project, sliceEnv, 'images', k, resizes, u)
+      if (sliceEnv === 'preview') prevByProject.set(r.project, (prevByProject.get(r.project) ?? 0) + u)
+      else prodByProject.set(r.project, (prodByProject.get(r.project) ?? 0) + u)
+      totalByProject.set(r.project, (totalByProject.get(r.project) ?? 0) + u)
+    }
+    if (Number(r.images_served) > 0) addSlice(r.project, sliceEnv, 'image-cache-reads', k, Number(r.images_served), 0)
+    if (Number(r.served) > 0) addSlice(r.project, sliceEnv, 'cache-reads', k, Number(r.served), 0)
+    if (pics?.detailed && Number(r.renders) > 0) addSlice(r.project, sliceEnv, 'cache-writes', k, Number(r.renders), 0)
+  }
+
   const since = byDay.size ? Math.max(from, Math.min(...byDay.keys())) : from
-  /** How much of the day starting at `t` has gone by, counting from `start`. */
-  const part = (t: number, start = since) => Math.max(0, Math.min(1, (Math.min(now, t + DAY) - Math.max(t, start, since)) / DAY))
+  const part = (t: number, start = since) => Math.max(0, Math.min(1, (Math.min(to, t + DAY) - Math.max(t, start, since)) / DAY))
   const total = (list: number[]) => list.reduce((a, b) => a + b, 0)
 
+  let sharedFixedUsd = 0
   const items: UsageItem[] = USAGE_ITEMS.flatMap(({ price, ...spec }) => {
     if (spec.fixed) {
       const mine = fixed?.filter((p) => p.item === spec.key)
-      // The account couldn't be read: the list price, every day alike. An item with nothing running isn't listed.
+      let item: UsageItem | null = null
       if (!mine) {
-        if (!price) return []
-        const dailyQuantity = days.map((t) => part(t))
-        return [{ ...spec, quantity: total(dailyQuantity), usd: (total(dailyQuantity) * price) / daysInMonth, daily: dailyQuantity.map((q) => (q * price) / daysInMonth), dailyQuantity, projects: [] }]
+        if (price) {
+          const dailyQuantity = days.map((t) => part(t))
+          const daily = days.map((t, d) => (dailyQuantity[d] * price) / daysInCalendarMonthOf(t))
+          item = { ...spec, quantity: total(dailyQuantity), usd: total(daily), daily, dailyQuantity, projects: [] }
+        }
+      } else if (mine.length) {
+        const daily = days.map((t) => total(mine.map((p) => (p.monthly / daysInCalendarMonthOf(t)) * part(t, p.since))))
+        const dailyQuantity = days.map((t) => Math.max(...mine.map((p) => part(t, p.since))))
+        const parts = mine.map((p) => ({
+          label: p.label,
+          detail: p.detail,
+          rate: p.rate,
+          monthly: p.monthly,
+          usd: total(days.map((t) => (p.monthly / daysInCalendarMonthOf(t)) * part(t, p.since))),
+        }))
+        const monthly = total(mine.map((p) => p.monthly))
+        item = { ...spec, rate: `$${monthly.toFixed(2)} a month`, quantity: total(dailyQuantity), usd: total(daily), daily, dailyQuantity, projects: [], parts, monthly }
       }
-      if (!mine.length) return []
-      const daily = days.map((t) => total(mine.map((p) => (p.monthly / daysInMonth) * part(t, p.since))))
-      const dailyQuantity = days.map((t) => Math.max(...mine.map((p) => part(t, p.since))))
-      const parts = mine.map((p) => ({
-        label: p.label,
-        detail: p.detail,
-        rate: p.rate,
-        monthly: p.monthly,
-        usd: total(days.map((t) => (p.monthly / daysInMonth) * part(t, p.since))),
-      }))
-      const monthly = total(mine.map((p) => p.monthly))
-      return [{ ...spec, rate: `$${monthly.toFixed(2)} a month`, quantity: total(dailyQuantity), usd: total(daily), daily, dailyQuantity, projects: [], parts, monthly }]
+      if (!item) return []
+      sharedFixedUsd += item.usd
+      return [item]
     }
     if (spec.key === 'storage') {
       if (!kept || (!kept.regions.length && !kept.images.length)) return []
-      // A GB kept a day costs a day's share of its monthly price, in its own region.
-      const regionDay = (r: (typeof kept.regions)[number], t: number) => (keptOn(r, t, now) / GB) * (r.perGb / daysInMonth) * part(t)
-      const imageDay = (i: (typeof kept.images)[number], t: number) => (i.bytes / GB) * (kept.imagePerGb / daysInMonth) * part(t, i.since)
+      const regionDay = (r: (typeof kept.regions)[number], t: number) => (keptOn(r, t, to) / GB) * (r.perGb / daysInCalendarMonthOf(t)) * part(t)
+      const imageDay = (i: (typeof kept.images)[number], t: number) => (i.bytes / GB) * (kept.imagePerGb / daysInCalendarMonthOf(t)) * part(t, i.since)
       const daily = days.map((t) => total(kept.regions.map((r) => regionDay(r, t))) + total(kept.images.map((i) => imageDay(i, t))))
       const dailyQuantity = days.map((t) =>
-        part(t) > 0 ? (total(kept.regions.map((r) => keptOn(r, t, now))) + total(kept.images.filter((i) => i.since < t + DAY).map((i) => i.bytes))) / GB : 0,
+        part(t) > 0 ? (total(kept.regions.map((r) => keptOn(r, t, to))) + total(kept.images.filter((i) => i.since < t + DAY).map((i) => i.bytes))) / GB : 0,
       )
       const perProject = new Map<string, { quantity: number; usd: number }>()
       const parts = kept.regions.flatMap((r) => {
-        const usd = total(days.map((t) => regionDay(r, t)))
-        const there = r.now ?? keptOn(r, Math.floor(now / DAY) * DAY, now)
+        const regionDailyUsd = days.map((t) => regionDay(r, t))
+        const usd = total(regionDailyUsd)
+        const there = r.now ?? keptOn(r, Math.floor(Math.min(now, to) / DAY) * DAY, to)
         for (const [project, bytes] of r.projects) {
+          const share = there > 0 ? bytes / there : 0
           const p = perProject.get(project) ?? { quantity: 0, usd: 0 }
-          perProject.set(project, { quantity: p.quantity + bytes / GB, usd: p.usd + (there > 0 ? (usd * bytes) / there : 0) })
+          perProject.set(project, { quantity: p.quantity + bytes / GB, usd: p.usd + usd * share })
+          totalByProject.set(project, (totalByProject.get(project) ?? 0) + usd * share)
+          days.forEach((t, d) => {
+            if (regionDailyUsd[d] > 0 && share > 0) addSlice(project, 'all', 'storage', d, (keptOn(r, t, to) / GB) * share * (part(t) / daysInCalendarMonthOf(t)), regionDailyUsd[d] * share)
+          })
         }
         const label = `Kept in ${r.region}`
         const rate = `${perGb(r.perGb)} a month`
-        // Each kind's share of what the region has cost is its share of what's there now.
         if (!r.kinds.length) return [{ label, detail: 'Everything kept there', rate, quantity: there / GB, usd }]
         return r.kinds.map((k) => ({ label, detail: `${k.kind}, ${k.files.toLocaleString('en-US')} ${k.files === 1 ? 'file' : 'files'}`, rate, quantity: k.bytes / GB, usd: there > 0 ? (usd * k.bytes) / there : 0 }))
       })
@@ -1431,41 +1469,42 @@ export async function usage(now: number): Promise<Usage> {
       const at = (t: number) => (t >= since ? db.days.get(t) : undefined)
       const dailyQuantity = days.map((t) => (at(t)?.reads ?? 0) + (at(t)?.writes ?? 0))
       const daily = days.map((t) => (at(t)?.reads ?? 0) * READ_UNIT + (at(t)?.writes ?? 0) * WRITE_UNIT)
+      const usd = total(daily)
+      sharedFixedUsd += usd
       const [reads, writes] = [total(days.map((t) => at(t)?.reads ?? 0)), total(days.map((t) => at(t)?.writes ?? 0))]
       const parts = [
         { label: 'Reads', detail: 'Deploys and the dashboard reading records, sessions and members, a unit for each 4 KB', rate: '$0.125 per million', quantity: reads, usd: reads * READ_UNIT },
         { label: 'Writes', detail: 'Deploys, changes and sign-ins writing records and their indexes, a unit for each 1 KB', rate: '$0.625 per million', quantity: writes, usd: writes * WRITE_UNIT },
       ]
-      return [{ ...spec, quantity: reads + writes, usd: total(daily), daily, dailyQuantity, projects: [], parts }]
+      return [{ ...spec, quantity: reads + writes, usd, daily, dailyQuantity, projects: [], parts }]
     }
     if (spec.key === 'database-storage') {
       if (!db) return []
-      // Its size as it is now, for every day since it was made: it changes slowly, and AWS keeps no history of it.
       const gb = db.bytes / GB
-      const kept = (t: number) => part(t, db.createdAt)
-      const daily = days.map((t) => (gb * (TABLE_GB_MONTH + BACKUP_GB_MONTH) * kept(t)) / daysInMonth)
-      const dailyQuantity = days.map((t) => (kept(t) > 0 ? gb : 0))
-      const share = (perGbMonth: number) => total(days.map((t) => (gb * perGbMonth * kept(t)) / daysInMonth))
+      const keptDay = (t: number) => part(t, db.createdAt)
+      const daily = days.map((t) => (gb * (TABLE_GB_MONTH + BACKUP_GB_MONTH) * keptDay(t)) / daysInCalendarMonthOf(t))
+      const usd = total(daily)
+      sharedFixedUsd += usd
+      const dailyQuantity = days.map((t) => (keptDay(t) > 0 ? gb : 0))
+      const share = (perGbMonth: number) => total(days.map((t) => (gb * perGbMonth * keptDay(t)) / daysInCalendarMonthOf(t)))
       const records = db.records.toLocaleString('en-US')
       const parts = [
         { label: 'Records', detail: `${records} ${db.records === 1 ? 'record' : 'records'} and their indexes`, rate: `${perGb(TABLE_GB_MONTH)} a month`, quantity: gb, usd: share(TABLE_GB_MONTH) },
         { label: 'Backups', detail: 'Any second of the last 35 days can be restored', rate: `${perGb(BACKUP_GB_MONTH)} a month`, quantity: gb, usd: share(BACKUP_GB_MONTH) },
       ]
-      return [{ ...spec, quantity: gb, usd: total(daily), daily, dailyQuantity, projects: [], parts }]
+      return [{ ...spec, quantity: gb, usd, daily, dailyQuantity, projects: [], parts }]
     }
     if (spec.key === 'cache-reads' || spec.key === 'cache-writes' || spec.key === 'image-cache-reads') {
-      // Without the store's `cache` column the cache's own renders can't be told apart: no writes then.
       if (!pics || (spec.key === 'cache-writes' && !pics.detailed)) return []
-      const of = (r: (typeof pics.rows)[number]) => Number(spec.key === 'cache-reads' ? r.served : spec.key === 'cache-writes' ? r.renders : r.images_served)
+      const of = (r: (typeof picRows)[number]) => Number(spec.key === 'cache-reads' ? r.served : spec.key === 'cache-writes' ? r.renders : r.images_served)
       const perProject = new Map<string, number>()
       const dailyQuantity = days.map(() => 0)
-      for (const r of pics.rows) {
+      for (const r of picRows) {
         perProject.set(r.project, (perProject.get(r.project) ?? 0) + of(r))
         const k = Math.round((Date.parse(`${r.day}T00:00:00Z`) - from) / DAY)
         if (k >= 0 && k < days.length) dailyQuantity[k] += of(r)
       }
       const quantity = total(dailyQuantity)
-      // Listed once there's something to count.
       if (quantity <= 0) return []
       const projects = [...perProject]
         .filter(([, n]) => n > 0)
@@ -1473,8 +1512,8 @@ export async function usage(now: number): Promise<Usage> {
         .sort((a, b) => b.quantity - a.quantity)
       const item: UsageItem = { ...spec, quantity, usd: 0, daily: days.map(() => 0), dailyQuantity, projects }
       if (spec.key === 'cache-reads' && pics.detailed) {
-        const [stale, prerender] = [total(pics.rows.map((r) => Number(r.stale))), total(pics.rows.map((r) => Number(r.prerender)))]
-        const looked = total(pics.rows.map((r) => Number(r.looked)))
+        const [stale, prerender] = [total(picRows.map((r) => Number(r.stale))), total(picRows.map((r) => Number(r.prerender)))]
+        const looked = total(picRows.map((r) => Number(r.looked)))
         item.parts = [
           { label: 'Fresh', detail: looked ? `${Math.round(((quantity - stale - prerender) / looked) * 100)}% of the requests the cache looked at` : undefined, rate: 'No charge', quantity: quantity - stale - prerender, usd: 0 },
           { label: 'Stale', detail: 'Served at once while the page was made again behind it', rate: 'No charge', quantity: stale, usd: 0 },
@@ -1487,13 +1526,12 @@ export async function usage(now: number): Promise<Usage> {
       if (!pics) return []
       const perProject = new Map<string, number>()
       const dailyQuantity = days.map(() => 0)
-      for (const r of pics.rows) {
+      for (const r of picRows) {
         perProject.set(r.project, (perProject.get(r.project) ?? 0) + Number(r.resizes))
         const k = Math.round((Date.parse(`${r.day}T00:00:00Z`) - from) / DAY)
         if (k >= 0 && k < days.length) dailyQuantity[k] += Number(r.resizes)
       }
       const quantity = total(dailyQuantity)
-      // Listed once anything has been resized.
       if (quantity <= 0) return []
       const projects = [...perProject]
         .filter(([, n]) => n > 0)
@@ -1524,7 +1562,7 @@ export async function usage(now: number): Promise<Usage> {
     const perProject = new Map<string, { quantity: number; usd: number }>()
     const dailyQuantity = days.map(() => 0)
     const daily = days.map(() => 0)
-    for (const r of rows) {
+    for (const r of allRows) {
       const m = of(r, price)
       const p = perProject.get(r.project) ?? { quantity: 0, usd: 0 }
       perProject.set(r.project, { quantity: p.quantity + m.quantity, usd: p.usd + m.usd })
@@ -1540,15 +1578,14 @@ export async function usage(now: number): Promise<Usage> {
       .sort((a, b) => b.usd - a.usd)
     const item: UsageItem = { ...spec, quantity: total(projects.map((p) => p.quantity)), usd: total(projects.map((p) => p.usd)), daily, dailyQuantity, projects }
     if (spec.key === 'transfer' && network.traffic) {
-      const body = total(rows.map((r) => r.bytes_out)) / GB
+      const body = total(allRows.map((r) => r.bytes_out)) / GB
       item.parts = [
         { label: 'Response bodies', detail: 'What your functions and static files answered with', rate: perGb(price), quantity: body, usd: body * price },
         { label: 'Headers, encryption and connections', detail: 'What the network carried around them', rate: perGb(price), quantity: item.quantity - body, usd: (item.quantity - body) * price },
       ]
     }
     if (spec.key === 'origin-transfer') {
-      const [out, back, bodies] = [total(rows.map((r) => r.hop_out)) / GB, total(rows.map((r) => r.hop_in)) / GB, total(rows.map((r) => r.hop_bodies)) / GB]
-      // Only once the routers count it: until then the item is the bodies, and there's nothing to set beside them.
+      const [out, back, bodies] = [total(allRows.map((r) => r.hop_out)) / GB, total(allRows.map((r) => r.hop_in)) / GB, total(allRows.map((r) => r.hop_bodies)) / GB]
       if (out + back > 0) {
         item.parts = [
           { label: 'To your functions', detail: 'Requests, with their headers and encryption', rate: perGb(price), quantity: out, usd: out * price },
@@ -1558,7 +1595,6 @@ export async function usage(now: number): Promise<Usage> {
       }
     }
     if (spec.key === 'network-transfer' && network.traffic) {
-      // By where callers came in, scaled to what was shared out to projects (a day with no request has no one to bill).
       const all = total(network.traffic.edges.map((e) => e.usd))
       const scale = all > 0 ? item.usd / all : 0
       item.parts = network.traffic.edges.map((e) => ({ label: e.name, rate: perGb(e.perGb), quantity: (e.bytes / GB) * scale, usd: e.usd * scale }))
@@ -1566,16 +1602,81 @@ export async function usage(now: number): Promise<Usage> {
     return [item]
   })
 
-  // With concurrent compute off every request has a worker to itself: it's billed its own time, and it's an invocation.
+  // Per-(project, env) "without concurrent compute" totals for both the full period and client-side filtering.
+  const aloneMap = new Map<string, UsageAloneSlice>()
+  for (const a of alone) {
+    const aEnv = envOf(a.deployment)
+    const key = `${a.project}\0${aEnv}`
+    const cur = aloneMap.get(key) ?? { project: a.project, env: aEnv, durationGbHours: 0, invocations: 0 }
+    cur.durationGbHours += (a.gb_s ?? 0) / 3600
+    cur.invocations += a.requests ?? 0
+    aloneMap.set(key, cur)
+  }
+  const aloneSlices = [...aloneMap.values()].map((a) => ({
+    ...a,
+    durationGbHours: round6(a.durationGbHours),
+    invocations: Math.round(a.invocations),
+  }))
   const compare = (key: string, quantity: number) => {
     const item = items.find((i) => i.key === key)
     const price = USAGE_ITEMS.find((i) => i.key === key)?.price ?? 0
     if (item && item.usd > 0 && quantity > 0) item.alone = { quantity, usd: quantity * price }
   }
-  compare('duration', (alone[0]?.gb_s ?? 0) / 3600)
-  compare('invocations', alone[0]?.requests ?? 0)
+  compare('duration', total(aloneSlices.map((a) => a.durationGbHours)))
+  compare('invocations', total(aloneSlices.map((a) => a.invocations)))
 
-  // What these projects used of each free allowance's kind, by day, and what that cost at list price (lib/allowances.ts).
+  // Compact rounded slices for instant client-side filtering.
+  const slices: UsageSlice[] = [...sliceMap.values()].map((s) => ({
+    ...s,
+    dailyQuantity: s.dailyQuantity.map(round6),
+    daily: s.daily.map(round6),
+  }))
+
+  const allProjects = [...totalByProject]
+    .map(([project, usd]) => ({ project, usd }))
+    .sort((a, b) => b.usd - a.usd || a.project.localeCompare(b.project))
+  const allUsageUsd = allProjects.reduce((a, p) => a + p.usd, 0)
+
+  // Per-project breakdown for `By project` view and chart grouping.
+  const projMap = new Map<string, UsageProjectBreakdown>()
+  const ensureProj = (project: string): UsageProjectBreakdown => {
+    let p = projMap.get(project)
+    if (!p) {
+      p = {
+        project,
+        usd: 0,
+        functionsUsd: 0,
+        transferUsd: 0,
+        otherUsd: 0,
+        productionUsd: prodByProject.get(project) ?? 0,
+        previewUsd: prevByProject.get(project) ?? 0,
+        daily: days.map(() => 0),
+        items: [],
+      }
+      projMap.set(project, p)
+    }
+    return p
+  }
+  for (const s of slices) {
+    const p = ensureProj(s.project)
+    for (let d = 0; d < days.length; d++) p.daily[d] += s.daily[d]
+  }
+  for (const item of items) {
+    if (item.fixed || !item.projects.length) continue
+    for (const pu of item.projects) {
+      const p = ensureProj(pu.project)
+      p.usd += pu.usd
+      if (item.group === 'functions') p.functionsUsd += pu.usd
+      else if (item.group === 'transfer') p.transferUsd += pu.usd
+      else p.otherUsd += pu.usd
+      p.items.push({ key: item.key, label: item.label, group: item.group, unit: item.unit, quantity: pu.quantity, usd: pu.usd })
+    }
+  }
+  const projectBreakdowns = [...projMap.values()]
+    .map((p) => ({ ...p, items: p.items.sort((a, b) => b.usd - a.usd || b.quantity - a.quantity) }))
+    .sort((a, b) => b.usd - a.usd || a.project.localeCompare(b.project))
+
+  // Account-wide free allowances for the period.
   const meters: Record<string, Meter> = {}
   const metered = (allowance: string, keys: string[]) => {
     const mine = items.filter((i) => keys.includes(i.key))
@@ -1584,26 +1685,45 @@ export async function usage(now: number): Promise<Usage> {
   metered('function-time', ['duration', 'builds'])
   metered('invocations', ['invocations'])
   metered('transfer', ['transfer'])
-  // Machines, alarms, their metrics and health checks: each part a day at a time from when it started, as its item counts it.
   for (const p of fixed ?? []) {
     if (!p.free) continue
     const { key, perMonth, price } = p.free
     const meter = (meters[key] ??= { mine: days.map(() => 0), costs: {} })
     const costs = (meter.costs[p.item] ??= days.map(() => 0))
     days.forEach((t, d) => {
-      const q = (perMonth / daysInMonth) * part(t, p.since)
+      const q = (perMonth / daysInCalendarMonthOf(t)) * part(t, p.since)
       meter.mine[d] += q
       costs[d] += q * price
     })
   }
-  // The records' storage, not their backups.
   if (db) {
-    const gbMonths = days.map((t) => ((db.bytes / GB) * part(t, db.createdAt)) / daysInMonth)
+    const gbMonths = days.map((t) => ((db.bytes / GB) * part(t, db.createdAt)) / daysInCalendarMonthOf(t))
     meters['database-storage'] = { mine: gbMonths, costs: { 'database-storage': gbMonths.map((q) => q * TABLE_GB_MONTH) } }
   }
-  const free = freeAllowances(meters, bill, { from, to: now, since, daysInMonth })
+  const free = freeAllowances(meters, bill, { from, to, since, daysInMonth })
   const taxRate = bill?.tax && bill.tax.usage > 0 ? bill.tax.tax / bill.tax.usage : undefined
-  return { from, to: now, daysInMonth, since, days, items, free, freeKnown: !!bill, taxRate }
+  const base: Usage = {
+    from,
+    to,
+    daysInMonth,
+    since,
+    days,
+    items,
+    free,
+    freeKnown: !!bill,
+    taxRate,
+    isCurrentMonth,
+    complete,
+    env: 'all',
+    selectedProjects: [],
+    allProjects,
+    allUsageUsd,
+    sharedFixedUsd,
+    projects: projectBreakdowns,
+    slices,
+    aloneSlices,
+  }
+  return filter?.env || filter?.projects?.length ? filterUsage(base, filter.env, filter.projects) : base
 }
 
 /* ── what an API is built with ───────────────────────────────── */

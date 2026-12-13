@@ -1,12 +1,15 @@
 import { useEffect, useState } from 'react'
 
+import { readView } from './view-mode'
+
 /*
  * The projects this browser opened last, for the sidebar's Recent list.
  * Kept in localStorage: it's a convenience, so private windows and blocked
  * storage just show no list.
  */
 
-const KEY = 'forkrail-recent-projects'
+// Demo values (lib/view-mode.ts) give projects other ids: their list is kept apart, so neither shows the other's.
+const KEY = readView().mode === 'demo' ? 'forkrail-recent-projects-demo' : 'forkrail-recent-projects'
 const EVENT = 'forkrail-recent-projects'
 const MAX = 5
 

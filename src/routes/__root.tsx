@@ -1,7 +1,7 @@
-import { HeadContent, Scripts, createRootRouteWithContext } from '@tanstack/react-router'
+import { HeadContent, Scripts, createRootRouteWithContext, useMatches } from '@tanstack/react-router'
 import type { QueryClient } from '@tanstack/react-query'
 
-import { ThemeProvider, themeInitScript } from '#/lib/theme'
+import { ThemeProvider, getThemeInitScript } from '#/lib/theme'
 import { platformInitScript } from '#/site/platform'
 import { NotFoundPage } from '#/components/common'
 import { Toaster } from '#/components/ui/sonner'
@@ -28,15 +28,23 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
 })
 
 function RootDocument({ children }: { children: React.ReactNode }) {
+  const isSite = useMatches().some(
+    (m) =>
+      m.routeId.startsWith('/docs') ||
+      m.routeId.startsWith('/compare') ||
+      m.routeId.startsWith('/frameworks') ||
+      (m.routeId === '/_app' && Boolean((m.loaderData as { landing?: boolean } | undefined)?.landing)),
+  )
+  const scope = isSite ? 'site' : 'dashboard'
   return (
     <html lang="en" suppressHydrationWarning>
       <head>
         <HeadContent />
-        <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
+        <script dangerouslySetInnerHTML={{ __html: getThemeInitScript(scope) }} />
         <script dangerouslySetInnerHTML={{ __html: platformInitScript }} />
       </head>
       <body>
-        <ThemeProvider>
+        <ThemeProvider scope={scope}>
           <TooltipProvider delayDuration={200}>
             {children}
             <Toaster position="bottom-right" />

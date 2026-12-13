@@ -10,7 +10,7 @@ const COLUMNS: { title: string; links: { label: string; to?: string; href?: stri
     title: 'Product',
     links: [
       { label: 'How it works', to: '/#features' },
-      { label: 'Frameworks', to: '/#stack' },
+      { label: 'Frameworks', to: '/frameworks' },
       { label: 'Spend budgets', to: '/docs/spend-budgets' },
       { label: 'Download for Mac', href: MAC_DOWNLOAD, macOnly: true },
       { label: 'Sign in', to: '/sign-in' },
@@ -78,6 +78,12 @@ export function Footer() {
         <div className="mt-14 flex flex-col gap-4 border-t border-border pt-6 text-xs text-subtle sm:flex-row sm:items-center sm:justify-between">
           <span>© 2026 forkrail. Vercel, Netlify, Render, Railway, Heroku and Northflank are trademarks of their owners.</span>
           <div className="flex items-center gap-5">
+            <a
+              href="/llms.txt"
+              className="font-mono text-muted-foreground transition-colors hover:text-foreground"
+            >
+              llms.txt
+            </a>
             <a
               href={GITHUB_URL}
               target="_blank"

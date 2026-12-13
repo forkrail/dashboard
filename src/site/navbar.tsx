@@ -10,20 +10,20 @@ import { cn } from '#/lib/utils'
 
 const NAV_ITEMS = [
   { label: 'How it works', to: '/#features' },
-  { label: 'Stack', to: '/#stack' },
+  { label: 'Frameworks', to: '/frameworks' },
   { label: 'Compare', to: '/compare' },
   { label: 'Docs', to: '/docs' },
 ]
 
 /**
  * Logo and links on the left; GitHub and Get started on the right.
- * Search shows only on the docs, where it searches the docs.
+ * Search shows on docs and framework guides, where it searches both.
  */
 export function Navbar({ onOpenSearch }: { onOpenSearch?: () => void }) {
   const { pathname, hash } = useLocation()
   const [mobileOpen, setMobileOpen] = useState(false)
   const [scrolled, setScrolled] = useState(false)
-  const onDocs = pathname.startsWith('/docs')
+  const showSearch = pathname.startsWith('/docs') || pathname.startsWith('/frameworks')
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 12)
@@ -69,7 +69,7 @@ export function Navbar({ onOpenSearch }: { onOpenSearch?: () => void }) {
         </div>
 
         <div className="flex items-center gap-4">
-          {onDocs && onOpenSearch && (
+          {showSearch && onOpenSearch && (
             <button
               type="button"
               onClick={onOpenSearch}

@@ -3,6 +3,8 @@
  * sites, CSRF checks for server functions (what Start does by default when this
  * file doesn't exist), then the sign-in gate (`server/auth.ts`). Static files are
  * served before this, by the router from S3 or by Nitro, and need no session.
+ * Every server function then runs inside demo values (`server/demo.ts`), which
+ * do nothing unless the asking browser has them on.
  */
 
 import { createCsrfMiddleware, createMiddleware, createStart } from '@tanstack/react-start'
@@ -28,4 +30,12 @@ const unframed = createMiddleware().server(async ({ next }) => {
   return result
 })
 
-export const startInstance = createStart(() => ({ requestMiddleware: [unframed, csrf, gate] }))
+// With demo values on (lib/view-mode.ts), what's sent in is swapped back to the real names and what
+// comes out is swapped to demo ones: the calls made while a page renders on the server, too.
+const demoValues = createMiddleware({ type: 'function' }).server(async (ctx) => {
+  const { around } = await import('./server/demo.ts')
+  const name = (ctx as { serverFnMeta?: { name?: string } }).serverFnMeta?.name
+  return (await around(name, ctx.data, ctx.next as never)) as never
+})
+
+export const startInstance = createStart(() => ({ requestMiddleware: [unframed, csrf, gate], functionMiddleware: [demoValues] }))

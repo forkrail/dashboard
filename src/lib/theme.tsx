@@ -8,22 +8,36 @@ import {
 } from 'react'
 
 export type Theme = 'light' | 'dark' | 'system'
+export type ThemeScope = 'dashboard' | 'site'
 
-/** Stored per browser. */
-const STORAGE_KEY = 'forkrail-theme'
+/** Stored per browser: the dashboard and the public site keep their own choice. */
+const STORAGE_KEYS: Record<ThemeScope, string> = {
+  dashboard: 'forkrail-theme',
+  site: 'forkrail-site-theme',
+}
 
 /**
- * What a first visit gets, whatever the OS is set to: the night panel, where
- * the lamps read best. Once someone flips the switch, their choice is stored
- * and wins on every visit after.
+ * What a first visit gets, whatever the OS is set to: the dashboard opens in
+ * dark mode where the lamps read best, while the public website opens in crisp
+ * light mode. Once someone flips the switch, their choice is stored and wins
+ * on every visit after.
  */
-const DEFAULT_THEME: Theme = 'dark'
+const DEFAULT_THEMES: Record<ThemeScope, Theme> = {
+  dashboard: 'dark',
+  site: 'light',
+}
 
 /**
  * Runs before paint so the page never flashes the wrong paper.
  * Kept as a string because it has to be inlined into the document head.
  */
-export const themeInitScript = `(function(){try{var t=localStorage.getItem('${STORAGE_KEY}')||'${DEFAULT_THEME}';var d=t==='dark'||(t==='system'&&window.matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.classList.toggle('dark',d);}catch(e){}})();`
+export function getThemeInitScript(scope: ThemeScope = 'dashboard') {
+  const key = STORAGE_KEYS[scope]
+  const fallback = DEFAULT_THEMES[scope]
+  return `(function(){try{var t=localStorage.getItem('${key}')||'${fallback}';var d=t==='dark'||(t==='system'&&window.matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.classList.toggle('dark',d);}catch(e){}})();`
+}
+
+export const themeInitScript = getThemeInitScript('dashboard')
 
 type ThemeContextValue = {
   theme: Theme
@@ -54,23 +68,11 @@ function systemDark() {
   return window.matchMedia('(prefers-color-scheme: dark)').matches
 }
 
-export function ThemeProvider({ children }: { children: ReactNode }) {
-  const [theme, setThemeState] = useState<Theme>(DEFAULT_THEME)
-  const [resolved, setResolved] = useState<'light' | 'dark'>('light')
-
-  // Adopt whatever the pre-paint script already decided.
-  useEffect(() => {
-    let stored: Theme = DEFAULT_THEME
-    try {
-      stored = (localStorage.getItem(STORAGE_KEY) as Theme | null) ?? DEFAULT_THEME
-    } catch {
-      /* storage blocked: stay on the default */
-    }
-    setThemeState(stored)
-    setResolved(
-      document.documentElement.classList.contains('dark') ? 'dark' : 'light',
-    )
-  }, [])
+export function ThemeProvider({ scope = 'dashboard', children }: { scope?: ThemeScope; children: ReactNode }) {
+  const storageKey = STORAGE_KEYS[scope]
+  const defaultTheme = DEFAULT_THEMES[scope]
+  const [theme, setThemeState] = useState<Theme>(defaultTheme)
+  const [resolved, setResolved] = useState<'light' | 'dark'>(defaultTheme === 'dark' ? 'dark' : 'light')
 
   const apply = useCallback((next: Theme) => {
     const dark = next === 'dark' || (next === 'system' && systemDark())
@@ -78,17 +80,33 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     setResolved(dark ? 'dark' : 'light')
   }, [])
 
+  // Adopt whatever the pre-paint script already decided (and re-sync if scope changes).
+  useEffect(() => {
+    let stored: Theme = defaultTheme
+    try {
+      stored = (localStorage.getItem(storageKey) as Theme | null) ?? defaultTheme
+    } catch {
+      /* storage blocked: stay on the default */
+    }
+    setThemeState(stored)
+    const dark = stored === 'dark' || (stored === 'system' && systemDark())
+    if (document.documentElement.classList.contains('dark') !== dark) {
+      repaintAtOnce(() => document.documentElement.classList.toggle('dark', dark))
+    }
+    setResolved(dark ? 'dark' : 'light')
+  }, [storageKey, defaultTheme])
+
   const setTheme = useCallback(
     (next: Theme) => {
       setThemeState(next)
       try {
-        localStorage.setItem(STORAGE_KEY, next)
+        localStorage.setItem(storageKey, next)
       } catch {
         /* private mode: the choice just won't outlive the tab */
       }
       apply(next)
     },
-    [apply],
+    [storageKey, apply],
   )
 
   // Follow the OS while the choice is "system".

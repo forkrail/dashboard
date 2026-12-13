@@ -426,6 +426,7 @@ export function MonthColumns({
   values,
   upto,
   cumulative = false,
+  cumulativeLabel = 'month to date',
   format,
   tip = format,
   height = 240,
@@ -439,6 +440,8 @@ export function MonthColumns({
   /** The last day with anything to show: today. */
   upto: number
   cumulative?: boolean
+  /** Suffix shown beside the hovered date when cumulative is on. */
+  cumulativeLabel?: string
   /** The axis' short form. */
   format: (v: number) => string
   /** The tooltip's exact form; the axis' if not given. */
@@ -548,7 +551,7 @@ export function MonthColumns({
         >
           <p className="mb-1.5 text-xs font-medium text-foreground">
             {day(days[h])}
-            {cumulative && <span className="font-normal text-muted-foreground">, month to date</span>}
+            {cumulative && <span className="font-normal text-muted-foreground">, {cumulativeLabel}</span>}
           </p>
           <div className="flex flex-col gap-0.5">
             {/* Top of the stack first, as the eye meets the column. */}

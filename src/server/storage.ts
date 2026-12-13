@@ -15,7 +15,7 @@ import { CloudWatchClient, GetMetricStatisticsCommand } from '@aws-sdk/client-cl
 import { DescribeImagesCommand, ECRClient } from '@aws-sdk/client-ecr'
 import { ListObjectsV2Command, S3Client } from '@aws-sdk/client-s3'
 
-import { HOME_REGION, bucket, cached, client } from './aws.ts'
+import { HOME_REGION, bucket, cached, cachedBy, client } from './aws.ts'
 import { regions } from './fleet.ts'
 
 const DAY = 86_400_000
@@ -81,7 +81,8 @@ async function bucketOf(region: string) {
   return region === HOME_REGION ? home : `${home}-${region}`
 }
 
-async function sizes(name: string, region: string, from: number) {
+async function sizes(name: string, region: string, from: number, until?: number) {
+  const end = until ? Math.min(until + DAY, Date.now() + DAY) : Date.now() + DAY
   const res = await client(CloudWatchClient, region).send(
     new GetMetricStatisticsCommand({
       Namespace: 'AWS/S3',
@@ -90,9 +91,9 @@ async function sizes(name: string, region: string, from: number) {
         { Name: 'BucketName', Value: name },
         { Name: 'StorageType', Value: 'StandardStorage' },
       ],
-      // A day earlier than the month, so its first day has a figure to carry on from.
+      // A day earlier than the period, so its first day has a figure to carry on from.
       StartTime: new Date(from - DAY),
-      EndTime: new Date(Date.now() + DAY),
+      EndTime: new Date(end),
       Period: 86_400,
       Statistics: ['Average'],
     }),
@@ -136,30 +137,51 @@ async function images() {
   return out
 }
 
-async function load(from: number): Promise<Stored> {
-  const stored = await Promise.all(
-    (await regions()).map(async (region): Promise<StoredRegion | null> => {
-      const name = await bucketOf(region)
-      const [days, listed] = await Promise.all([sizes(name, region, from).catch(() => null), contents(name, region).catch(() => null)])
-      if (!days && !listed) return null
-      return {
-        region,
-        perGb: STORED_GB_MONTH[region] ?? STORED_GB_MONTH[HOME_REGION] ?? 0.023,
-        days: days ?? new Map(),
-        now: listed?.total ?? null,
-        kinds: listed?.kinds ?? [],
-        projects: listed?.projects ?? new Map(),
-      }
-    }),
-  )
-  return { regions: stored.filter((r): r is StoredRegion => !!r), images: await images().catch(() => []), imagePerGb: IMAGE_GB_MONTH }
+// Bucket listings and ECR images describe what's kept *now* — cache them independently of the period so switching months never re-lists S3.
+const contentsCached = cachedBy(
+  30 * 60_000,
+  (key: string) => {
+    const [name, region] = key.split('|')
+    return contents(name, region)
+  },
+  6 * 60 * 60_000,
+)
+const imagesCached = cached(30 * 60_000, () => images(), 6 * 60 * 60_000)
+
+async function load(from: number, until?: number): Promise<Stored> {
+  const [storedRegions, imgs] = await Promise.all([
+    Promise.all(
+      (await regions()).map(async (region): Promise<StoredRegion | null> => {
+        const name = await bucketOf(region)
+        const [days, listed] = await Promise.all([sizes(name, region, from, until).catch(() => null), contentsCached(`${name}|${region}`).catch(() => null)])
+        if (!days && !listed) return null
+        return {
+          region,
+          perGb: STORED_GB_MONTH[region] ?? STORED_GB_MONTH[HOME_REGION] ?? 0.023,
+          days: days ?? new Map(),
+          now: listed?.total ?? null,
+          kinds: listed?.kinds ?? [],
+          projects: listed?.projects ?? new Map(),
+        }
+      }),
+    ),
+    imagesCached().catch(() => []),
+  ])
+  return { regions: storedRegions.filter((r): r is StoredRegion => !!r), images: imgs, imagePerGb: IMAGE_GB_MONTH }
 }
 
-// Sizes are daily figures and a listing is a handful of requests: half an hour old is fresh enough.
-let month = { from: 0, get: cached(30 * 60_000, () => load(0), 6 * 60 * 60_000) }
-export function stored(from: number) {
-  if (month.from !== from) month = { from, get: cached(30 * 60_000, () => load(from), 6 * 60 * 60_000) }
-  return month.get()
+// Cache per (from, to) window so switching months never thrashes.
+const storedCached = cachedBy(
+  30 * 60_000,
+  (key: string) => {
+    const [from, to] = key.split('|').map(Number)
+    return load(from, to || undefined)
+  },
+  6 * 60 * 60_000,
+)
+export function stored(from: number, to?: number) {
+  const endKey = to && to < Date.now() - DAY ? Math.ceil(to / DAY) * DAY : 0
+  return storedCached(`${from}|${endKey}`)
 }
 
 /**

@@ -1,6 +1,6 @@
 import { useNavigate } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
-import { Activity, ChartNoAxesColumn, FolderPlus, Globe, Layers, LayoutGrid, Logs, Moon, Settings, Sun, Variable } from 'lucide-react'
+import { Activity, Camera, ChartNoAxesColumn, Crosshair, Eye, EyeOff, FolderPlus, Globe, Layers, LayoutGrid, Logs, Moon, Settings, Sun, Variable } from 'lucide-react'
 
 import { q } from '#/lib/api'
 import { useTheme } from '#/lib/theme'
@@ -17,6 +17,10 @@ import {
 } from '#/components/ui/command'
 import {  } from './common'
 import { ProjectLogo } from './project-logo'
+import { toggleBlur, toggleDemo, toggleWatched, useViewMode } from './demo'
+import { startPicking } from './blur'
+import { takeScreenshot } from './screenshot'
+import { watched } from '#/lib/view-mode'
 import { useProjectTitles } from './project-name'
 
 const PAGES = [
@@ -35,6 +39,7 @@ export function CommandMenu({ open, onOpenChange }: { open: boolean; onOpenChang
   const { data: projects = [] } = useQuery(q.projectNames())
   const title = useProjectTitles()
   const { resolved, toggle } = useTheme()
+  const view = useViewMode()
   const run = (fn: () => void) => () => {
     onOpenChange(false)
     fn()
@@ -76,6 +81,39 @@ export function CommandMenu({ open, onOpenChange }: { open: boolean; onOpenChang
               Switch to {resolved === 'dark' ? 'light' : 'dark'} theme
               <CommandShortcut>theme</CommandShortcut>
             </CommandItem>
+            <CommandItem value="action demo values mode recording hide fake names privacy" onSelect={run(() => toggleDemo(view))}>
+              {view.mode === 'demo' ? <Eye /> : <EyeOff />}
+              Turn {view.mode === 'demo' ? 'off' : 'on'} demo values
+            </CommandItem>
+            <CommandItem value="action blur recording hide cover names privacy" onSelect={run(() => toggleBlur(view))}>
+              {view.blur ? <Eye /> : <EyeOff />}
+              Turn {view.blur ? 'off' : 'on'} blur
+            </CommandItem>
+            <CommandItem value="action screenshot visible window picture capture image" onSelect={run(() => takeScreenshot('visible'))}>
+              <Camera />
+              Screenshot of what&apos;s visible
+            </CommandItem>
+            <CommandItem value="action screenshot full page whole picture capture long image" onSelect={run(() => takeScreenshot('full'))}>
+              <Camera />
+              Screenshot of the full page
+            </CommandItem>
+            <CommandItem value="action demo and recording settings account names opacity" onSelect={run(() => navigate({ to: '/account/demo' }))}>
+              <Settings />
+              Demo and recording settings
+            </CommandItem>
+            {view.blur && (
+              <CommandItem value="action pick what to hide blur recording" onSelect={run(startPicking)}>
+                <Crosshair />
+                Pick what to hide
+              </CommandItem>
+            )}
+            {watched(view) && (
+              <CommandItem value="action show real names demo blur off" onSelect={run(() => toggleWatched(view))}>
+                <Eye />
+                Show real names
+                <CommandShortcut>H</CommandShortcut>
+              </CommandItem>
+            )}
           </CommandGroup>
         </CommandList>
       </Command>

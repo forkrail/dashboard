@@ -3,10 +3,12 @@ import { useNavigate, useParams, useRouter } from '@tanstack/react-router'
 
 import { useSidebar } from '#/components/ui/sidebar'
 import { useTheme } from '#/lib/theme'
+import { readView } from '#/lib/view-mode'
+import { toggleWatched } from './demo'
 
 /**
  * Single-key shortcuts: M folds the sidebar, T flips light/dark, B goes back,
- * P opens all projects. Inside a project the page keys open that project's
+ * H turns demo values and blur off (or back on), P opens all projects. Inside a project the page keys open that project's
  * page; elsewhere the team's. Usage has no project page, so U is always the team's.
  */
 export const SHORTCUTS = {
@@ -53,6 +55,12 @@ export function Shortcuts() {
       if (key === 'T') {
         e.preventDefault()
         toggleTheme()
+        return
+      }
+      if (key === 'H') {
+        // Demo values and blur off, or what was on back on (components/demo.tsx): the page loads again.
+        e.preventDefault()
+        void toggleWatched(readView())
         return
       }
       if (key === 'B') {

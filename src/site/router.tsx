@@ -20,8 +20,17 @@ export function Link({ to, replace, ...props }: LinkProps) {
   // Only the site's own pages change in place. `/` is decided on the server (routes/_app.tsx), and
   // anything else (sign-in) lives at the dashboard's address, so those load afresh.
   const target = path || '/'
-  const inPlace = /^\/(docs|compare)(\/|$)/.test(target)
-  return <RouterLink to={target as never} hash={hash} replace={replace} reloadDocument={!inPlace} {...(props as object)} />
+  const inPlace = /^\/(docs|compare|frameworks)(\/|$)/.test(target)
+  return (
+    <RouterLink
+      to={target as never}
+      hash={hash}
+      replace={replace}
+      reloadDocument={!inPlace}
+      preload={inPlace ? undefined : false}
+      {...(props as object)}
+    />
+  )
 }
 
 export function Navigate({ to, replace }: { to: string; replace?: boolean }) {

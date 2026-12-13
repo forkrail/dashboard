@@ -16,6 +16,7 @@ import {
 } from '#/components/ui/dropdown-menu'
 import { AddDomainDialog, CreateTeamDialog } from './dialogs'
 import { NotificationBell } from './notifications'
+import { DemoTag } from './demo'
 import { ProjectName } from './project-name'
 
 const LABELS: Record<string, string> = {
@@ -35,6 +36,7 @@ const LABELS: Record<string, string> = {
   settings: 'Settings',
   account: 'Account',
   notifications: 'Notifications',
+  demo: 'Demo and recording',
   hosting: 'Hosting',
   members: 'Members',
   email: 'Email',
@@ -104,6 +106,7 @@ export function Topbar() {
       </nav>
 
       <div className="ml-auto flex items-center gap-2">
+        <DemoTag />
         <Suspense fallback={null}>
           <SamplePill />
         </Suspense>

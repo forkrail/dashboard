@@ -20,6 +20,7 @@ function AccountLayout() {
             { label: 'General', to: '/account', active: pathname === '/account' },
             // Its verification link's page too.
             { label: 'Notifications', to: '/account/notifications', active: pathname.startsWith('/account/notifications') },
+            { label: 'Demo and recording', to: '/account/demo', active: pathname === '/account/demo' },
           ]}
         />
         <div className="min-w-0 max-w-3xl">

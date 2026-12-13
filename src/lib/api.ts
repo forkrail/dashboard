@@ -10,7 +10,8 @@ import { createServerFn } from '@tanstack/react-start'
 
 import type { Role } from '../server/auth'
 import type { ActRequest, ActResult, ControlResult, DeployHookCreated, DeployHooksOp, DomainView, DomainsOp, FirewallOp, RedirectsOp, Renamed, RoutesOp, SchedulesOp } from '../server/control'
-import type { LineFilters, LogFilters, Member, Range } from './data/types'
+import type { LineFilters, LogFilters, Member, Range, UsagePeriodQuery, UsageQuery } from './data/types'
+import { normalizeUsagePeriodQuery, normalizeUsageQuery } from './usage'
 import { DOMAIN_LOOKS, checkDomainsOp, validDomain } from './domains'
 import { branchProblem, projectNameProblem } from './git'
 import {
@@ -434,10 +435,12 @@ export const saveAnalytics = createServerFn({ method: 'POST' })
     return r
   })
 
-export const fetchUsage = createServerFn({ method: 'GET' }).handler(async () => {
-  const now = Date.now()
-  return { now, usage: await (await source()).usage(now) }
-})
+export const fetchUsage = createServerFn({ method: 'GET' })
+  .validator((d?: UsageQuery) => normalizeUsageQuery(d))
+  .handler(async ({ data }) => {
+    const now = Date.now()
+    return { now, usage: await (await source()).usage(now, data) }
+  })
 
 /** The install's own machines: for its owners. */
 export const fetchInfrastructure = createServerFn({ method: 'GET' }).handler(async () => {
@@ -1345,6 +1348,41 @@ function newer<T>(at: (d: T) => number) {
   return (old: unknown, next: unknown) => (old !== undefined && at(old as T) > at(next as T) ? old : next)
 }
 
+/**
+ * What demo values call each real name (Account → Demo and recording), shown
+ * only while they're off: with them on, the answer itself would be swapped.
+ */
+export const fetchDemoNames = createServerFn({ method: 'GET' }).handler(async () => {
+  await source()
+  const demo = await import('../server/demo.ts')
+  // With blur on too: the list is for choosing names, with nobody watching.
+  const v = demo.currentView()
+  if (v.mode === 'demo' || v.blur) return { on: true, names: [] as Awaited<ReturnType<typeof demo.names>> }
+  return { on: false, names: await demo.names() }
+})
+
+/**
+ * The page that's open, as it reads once demo values turn on (`demo`) or off
+ * (`real`), so switching keeps it: `/projects/<real>` becomes `/projects/<demo>`.
+ * It swaps on its own (server/demo.ts), past the swap every other function gets.
+ */
+export const fetchDemoAddress = createServerFn({ method: 'GET' })
+  .validator((d: { path: string; to: 'demo' | 'real' }) => ({ path: String(d.path).slice(0, 2000), to: d.to === 'real' ? ('real' as const) : ('demo' as const) }))
+  .handler(async ({ data }) => {
+    await source()
+    return { path: await (await import('../server/demo.ts')).address(data.path, data.to) }
+  })
+
+/** The names blur covers by itself, of the kinds chosen (components/blur.tsx); none with blur off. */
+export const fetchBlurNames = createServerFn({ method: 'GET' })
+  .validator((d: { kinds: string }) => ({ kinds: String(d.kinds).slice(0, 10) }))
+  .handler(async ({ data }) => {
+    await source()
+    const demo = await import('../server/demo.ts')
+    if (!demo.currentView().blur) return { names: [] as { v: string; k: string }[] }
+    return { names: await demo.blurNames(data.kinds.split('') as never) }
+  })
+
 export const q = {
   overview: () => queryOptions({ queryKey: ['overview'], queryFn: () => fetchOverview(), refetchInterval: 10_000 }),
   project: (project: string) =>
@@ -1441,7 +1479,18 @@ export const q = {
       refetchIntervalInBackground: false,
       structuralSharing: newer((d: Awaited<ReturnType<typeof fetchWebOnline>>) => d.at),
     }),
-  usage: () => queryOptions({ queryKey: ['usage'], queryFn: () => fetchUsage() }),
+  /**
+   * Keyed only by period (`period`, `from`, `to`): environment and project filters run
+   * instantaneously on the client against the period's slices, with zero server round-trips.
+   */
+  usage: (query?: UsagePeriodQuery) => {
+    const norm = normalizeUsagePeriodQuery(query)
+    return queryOptions({
+      queryKey: ['usage', norm.period ?? '', norm.from ?? '', norm.to ?? ''],
+      queryFn: () => fetchUsage({ data: norm }),
+      staleTime: norm.period && norm.period !== '7d' && norm.period !== '14d' && norm.period !== '30d' && norm.period !== 'custom' ? 30 * 60_000 : 60_000,
+    })
+  },
   /** Every 15 s, as the routers' ledger fills: the banner on every page, Settings → Spend and Usage share it. A change through `spendOp` invalidates ['spend']. */
   spend: () => queryOptions({ queryKey: ['spend'], queryFn: () => fetchSpend(), refetchInterval: 15_000, refetchIntervalInBackground: false, staleTime: 10_000 }),
   infrastructure: () => queryOptions({ queryKey: ['infra'], queryFn: () => fetchInfrastructure(), refetchInterval: 15_000 }),
@@ -1464,6 +1513,7 @@ export const q = {
   env: (project?: string) => queryOptions({ queryKey: ['env', project ?? '*'], queryFn: () => fetchEnv({ data: { project } }) }),
   teamSettings: () => queryOptions({ queryKey: ['team-settings'], queryFn: () => fetchTeamSettings() }),
   account: () => queryOptions({ queryKey: ['account'], queryFn: () => fetchAccount() }),
+  demoNames: () => queryOptions({ queryKey: ['demo-names'], queryFn: () => fetchDemoNames() }),
   cliLogin: (code: string) => queryOptions({ queryKey: ['cli-login', code], queryFn: () => fetchCliLogin({ data: { code } }), staleTime: 0, retry: false }),
   /** Kept a minute, as the control function keeps GitHub's answer; `fresh` asks GitHub again. */
   gitRepos: (query: string, fresh = false) =>

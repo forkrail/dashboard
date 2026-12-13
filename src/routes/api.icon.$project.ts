@@ -10,6 +10,8 @@ export const Route = createFileRoute('/api/icon/$project')({
   server: {
     handlers: {
       GET: async ({ params, request }) => {
+        // With demo values on, a site's own favicon would name it: the tile shows its framework's mark instead.
+        if ((await import('../server/demo.ts')).demoOn()) return new Response(null, { status: 404, headers: { 'cache-control': 'no-store' } })
         const src = process.env.FORKRAIL_DATA === 'sample' ? await import('../server/sample.ts') : await import('../server/live.ts')
         const found = /^[a-z0-9][a-z0-9_-]{0,62}$/i.test(params.project) ? await src.icon(params.project).catch(() => null) : null
         if (!found) return new Response(null, { status: 404, headers: { 'cache-control': 'private, max-age=300' } })

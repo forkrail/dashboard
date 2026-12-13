@@ -40,9 +40,13 @@ import type {
   StaticAssets,
   Team,
   Usage,
+  UsageAloneSlice,
   UsageItem,
+  UsageProjectBreakdown,
+  UsageQuery,
+  UsageSlice,
 } from './types'
-import { USAGE_ITEMS } from '../usage'
+import { USAGE_ITEMS, daysInCalendarMonthOf, filterUsage, resolveUsageWindow } from '../usage'
 import type { EmailConfig, Notification, SesStatus, Webhook, WebhookDelivery } from '../notify'
 import { freeAllowances, type AccountUse, type Meter } from '../allowances'
 import { T4G } from '../capacity'
@@ -1276,89 +1280,211 @@ const FIXED_PARTS: Record<string, [string, string, string, number][]> = {
   ],
 }
 
-export function usage(now: number): Usage {
-  const from = monthStart(now)
-  const d = new Date(now)
-  const daysInMonth = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate()
-  const days = Array.from({ length: daysInMonth }, (_, i) => from + i * DAY)
-  const price = (key: string) => USAGE_ITEMS.find((i) => i.key === key)!.price
-  // Sized so these sample APIs cost about $270 a month in function time and
-  // data transfer, before the fixed platform costs.
-  const elapsedDays = Math.max(0.05, (now - from) / DAY)
-  const perProject = listProjects(now).map((p) => {
-    const spec = specOf(p.name)!
-    const requests = Math.round(spec.perDay * elapsedDays)
-    const r = rng(`usage:${p.name}`)
-    const weight = (baseMs(p.name) / 350) * (0.85 + r() * 0.3)
-    const usd = requests * 0.000051 * weight * Math.sqrt(p.memoryMb / 768)
-    // One invocation is a worker's whole life: it serves many requests.
-    const invocations = Math.round(requests / (6 + r() * 6))
-    // Requests are small beside responses: the way in adds a few percent to the way out.
-    const outGb = (usd * 0.3) / (price('transfer') + price('network-transfer') + price('origin-transfer') * 1.04)
-    const gbHours = Math.max(0, usd * 0.7 - invocations * price('invocations')) / price('duration')
-    // A few builds a month at the builder's 4 GB, and each deployment's code kept in two regions.
-    const quantity: Record<string, number> = {
-      duration: gbHours,
-      invocations,
-      builds: 0.05 + r() * 0.25,
-      transfer: outGb,
-      'network-transfer': outGb,
-      'origin-transfer': outGb * 1.04,
-      storage: 0.1 + r() * 0.5,
-      // About one image request in seven makes a new size (the rest are served from what's kept).
-      images: SITES[p.name]?.outline.images ? Math.round(spec.perDay * 0.18 * 0.15 * elapsedDays) : 0,
-      'image-cache-reads': SITES[p.name]?.outline.images ? Math.round(spec.perDay * 0.18 * 0.85 * elapsedDays) : 0,
-    }
-    // The sites' pages the routers keep: most asks are answered from them, a few stale ones made again behind them.
-    const site = SITES[p.name]
-    if (site?.pages.length) {
-      const looked = Math.round(spec.perDay * (0.3 + site.pages.length * 0.08) * elapsedDays)
-      quantity['cache-reads'] = Math.round(looked * 0.94)
-      quantity['cache-writes'] = Math.round((looked * 0.07) / 9)
-    }
-    return { project: p.name, quantity }
-  })
-  // Each day's share of the month so far: some days are busier, and today isn't over.
-  const part = (t: number) => (t > now ? 0 : Math.min(1, (now - t) / DAY))
-  const weights = days.map((t) => (0.85 + rng(`daily:${t}`)() * 0.3) * part(t))
-  const weightSum = weights.reduce((a, b) => a + b, 0) || 1
+const round6 = (v: number) => (v === 0 ? 0 : Math.round(v * 1e6) / 1e6)
 
-  const items: UsageItem[] = USAGE_ITEMS.filter((i) => !i.fixed || i.price > 0).map(({ price: each, ...spec }) => {
+export function usage(now: number, query?: UsageQuery): Usage {
+  const w = resolveUsageWindow(query, now)
+  const { from, to, days, daysInMonth, isCurrentMonth, complete } = w
+
+  const price = (key: string) => USAGE_ITEMS.find((i) => i.key === key)!.price
+  /** Fraction of day `t` inside `[from, to]`. */
+  const part = (t: number) => (t >= to ? 0 : Math.max(0, Math.min(1, (Math.min(to, t + DAY) - t) / DAY)))
+  const dayParts = days.map(part)
+  const elapsedDays = Math.max(0.05, dayParts.reduce((a, b) => a + b, 0))
+  const dayScale = days.map((t, d) => {
+    const p = dayParts[d]
+    if (p <= 0) return 0
+    const dow = new Date(t).getUTCDay()
+    const weekend = dow === 0 || dow === 6 ? 0.8 : 1.07
+    const r = rng(`daily:${t}`)()
+    return (0.84 + r * 0.34) * weekend * p
+  })
+  const dayScaleSum = dayScale.reduce((a, b) => a + b, 0) || 1
+  const monthIdx = (new Date(from).getUTCFullYear() - 2026) * 12 + new Date(from).getUTCMonth()
+  const monthTrend = Math.max(0.72, Math.min(1.12, 1 + (monthIdx - 11) * 0.055))
+
+  const meteredSpecs = USAGE_ITEMS.filter((i) => !i.fixed && i.group !== 'database')
+  const slices: UsageSlice[] = []
+  const aloneSlices: UsageAloneSlice[] = []
+
+  const projectRows = listProjects(now).map((p) => {
+    const spec = specOf(p.name)!
+    const r = rng(`usage:${p.name}`)
+    const weight = (baseMs(p.name) / 350) * (0.85 + r() * 0.3) * monthTrend
+    const baseInvDiv = 6 + r() * 6
+    const baseBuildsPerDay = (0.05 + r() * 0.25) / 30
+    const baseStorageGb = 0.12 + r() * 0.55
+    const basePreviewShare = p.kind === 'test' ? 0.28 + r() * 0.14 : SITES[p.name] ? 0.11 + r() * 0.08 : 0.05 + r() * 0.07
+    const hasImages = !!SITES[p.name]?.outline.images
+    const sitePages = SITES[p.name]?.pages.length ?? 0
+
+    const prodDailyQty: Record<string, number[]> = {}
+    const prevDailyQty: Record<string, number[]> = {}
+    for (const s of meteredSpecs) {
+      prodDailyQty[s.key] = days.map(() => 0)
+      prevDailyQty[s.key] = days.map(() => 0)
+    }
+
+    let prodTotalUsd = 0
+    let prevTotalUsd = 0
+    const totalDailyUsd = days.map(() => 0)
+
+    days.forEach((t, d) => {
+      const f = dayParts[d]
+      if (f <= 0) return
+      const dr = rng(`usage:${p.name}:${t}`)
+      const dow = new Date(t).getUTCDay()
+      const weekend = dow === 0 || dow === 6 ? 0.78 : 1.08
+      const burst = dr() > 0.91 ? 1.48 : 1
+      const mult = (0.78 + dr() * 0.44) * weekend * burst * f
+      const requests = spec.perDay * mult
+      const dayUsd = requests * 0.000051 * weight * Math.sqrt(p.memoryMb / 768)
+      const invocations = requests / baseInvDiv
+      const outGb = (dayUsd * 0.3) / (price('transfer') + price('network-transfer') + price('origin-transfer') * 1.04)
+      const gbHours = Math.max(0, dayUsd * 0.7 - invocations * price('invocations')) / price('duration')
+      const builds = baseBuildsPerDay * (0.6 + dr() * 1.2) * f
+      const storage = baseStorageGb * (f / daysInCalendarMonthOf(t))
+      const images = hasImages ? spec.perDay * 0.18 * 0.15 * mult : 0
+      const imageCacheReads = hasImages ? spec.perDay * 0.18 * 0.85 * mult : 0
+      const looked = sitePages ? spec.perDay * (0.3 + sitePages * 0.08) * mult : 0
+      const cacheReads = looked * 0.94
+      const cacheWrites = (looked * 0.07) / 9
+
+      const prevShare = Math.min(0.6, Math.max(0.015, basePreviewShare * (dow === 0 || dow === 6 ? 0.55 : 1.15) * (0.7 + dr() * 0.6)))
+      const prodShare = 1 - prevShare
+      const buildPrevShare = Math.min(0.75, Math.max(0.2, prevShare * 2.4))
+
+      const add = (key: string, totalQty: number, pShare = prodShare, pvShare = prevShare) => {
+        const pq = totalQty * pShare
+        const vq = totalQty * pvShare
+        prodDailyQty[key][d] = pq
+        prevDailyQty[key][d] = vq
+        const each = price(key)
+        const pu = pq * each
+        const vu = vq * each
+        prodTotalUsd += pu
+        prevTotalUsd += vu
+        totalDailyUsd[d] += pu + vu
+      }
+      add('duration', gbHours)
+      add('invocations', invocations)
+      add('builds', builds, 1 - buildPrevShare, buildPrevShare)
+      add('transfer', outGb)
+      add('network-transfer', outGb)
+      add('origin-transfer', outGb * 1.04)
+      add('storage', storage, 0.78, 0.22)
+      if (hasImages) {
+        add('images', images)
+        add('image-cache-reads', imageCacheReads)
+      }
+      if (sitePages) {
+        add('cache-reads', cacheReads)
+        add('cache-writes', cacheWrites)
+      }
+    })
+
+    for (const s of meteredSpecs) {
+      const pSum = prodDailyQty[s.key].reduce((a, b) => a + b, 0)
+      if (pSum > 0) {
+        slices.push({
+          project: p.name,
+          env: 'production',
+          item: s.key,
+          dailyQuantity: prodDailyQty[s.key].map(round6),
+          daily: prodDailyQty[s.key].map((q) => round6(q * s.price)),
+        })
+      }
+      const vSum = prevDailyQty[s.key].reduce((a, b) => a + b, 0)
+      if (vSum > 0) {
+        slices.push({
+          project: p.name,
+          env: 'preview',
+          item: s.key,
+          dailyQuantity: prevDailyQty[s.key].map(round6),
+          daily: prevDailyQty[s.key].map((q) => round6(q * s.price)),
+        })
+      }
+    }
+
+    const prodDur = prodDailyQty.duration.reduce((a, b) => a + b, 0)
+    const prodInv = prodDailyQty.invocations.reduce((a, b) => a + b, 0)
+    if (prodDur > 0 || prodInv > 0) aloneSlices.push({ project: p.name, env: 'production', durationGbHours: round6(prodDur / 0.68), invocations: Math.round(prodInv * 9) })
+    const prevDur = prevDailyQty.duration.reduce((a, b) => a + b, 0)
+    const prevInv = prevDailyQty.invocations.reduce((a, b) => a + b, 0)
+    if (prevDur > 0 || prevInv > 0) aloneSlices.push({ project: p.name, env: 'preview', durationGbHours: round6(prevDur / 0.68), invocations: Math.round(prevInv * 9) })
+
+    const allDailyQty: Record<string, number[]> = Object.fromEntries(
+      meteredSpecs.map((s) => [s.key, days.map((_, d) => prodDailyQty[s.key][d] + prevDailyQty[s.key][d])]),
+    )
+    const allEnvUsd = prodTotalUsd + prevTotalUsd
+
+    return {
+      project: p.name,
+      prodTotalUsd,
+      prevTotalUsd,
+      allEnvUsd,
+      totalDailyUsd,
+      allDailyQty,
+    }
+  })
+
+  const allUsageUsd = projectRows.reduce((a, p) => a + p.allEnvUsd, 0)
+  const allProjects = projectRows
+    .map((p) => ({ project: p.project, usd: p.allEnvUsd }))
+    .sort((a, b) => b.usd - a.usd || a.project.localeCompare(b.project))
+
+  // Compute shared fixed + database items. Monthly prices are prorated per UTC day using each day's actual calendar month length (28–31).
+  const fixedAndDbItems: UsageItem[] = USAGE_ITEMS.filter((i) => (i.fixed && i.price > 0) || i.group === 'database').map(({ price: each, ...spec }) => {
     if (spec.fixed) {
-      const dailyQuantity = days.map(part)
+      const dailyQuantity = dayParts
       const quantity = dailyQuantity.reduce((a, b) => a + b, 0)
-      const perDay = each / daysInMonth
-      const parts = (FIXED_PARTS[spec.key] ?? []).map(([label, detail, rate, monthly]) => ({ label, detail, rate, monthly, usd: (monthly / daysInMonth) * quantity }))
-      return { ...spec, quantity, usd: quantity * perDay, daily: dailyQuantity.map((q) => q * perDay), dailyQuantity, projects: [], parts, monthly: each }
+      const monthFrac = days.map((t, d) => dailyQuantity[d] / daysInCalendarMonthOf(t))
+      const totalFrac = monthFrac.reduce((a, b) => a + b, 0)
+      const daily = monthFrac.map((f) => each * f)
+      const parts = (FIXED_PARTS[spec.key] ?? []).map(([label, detail, rate, monthly]) => ({
+        label,
+        detail,
+        rate,
+        monthly,
+        usd: monthly * totalFrac,
+      }))
+      return { ...spec, quantity, usd: each * totalFrac, daily, dailyQuantity, projects: [], parts, monthly: each }
     }
-    if (spec.group === 'database') {
-      // Shared by every project: a team's dashboard reading records and its deploys writing them, about 60,000 units a
-      // day, three reads to a write; and some 300 records, half a megabyte, with their backups.
-      const requests = spec.key === 'database-requests'
-      const quantity = requests ? 60_000 * elapsedDays : 0.0005
-      const dailyQuantity = requests ? weights.map((w) => (quantity * w) / weightSum) : days.map((t) => (part(t) > 0 ? quantity : 0))
-      const daily = requests ? dailyQuantity.map((q) => q * (0.75 * each + 0.25 * each * 5)) : days.map((t) => (quantity * each * part(t)) / daysInMonth)
-      const usd = daily.reduce((a, b) => a + b, 0)
-      const parts = requests
-        ? [
-            { label: 'Reads', detail: 'The dashboard and deploys reading records, a unit for each 4 KB', rate: '$0.125 per million', quantity: quantity * 0.75, usd: quantity * 0.75 * each },
-            { label: 'Writes', detail: 'Deploys and changes writing records and their indexes, a unit for each 1 KB', rate: '$0.625 per million', quantity: quantity * 0.25, usd: quantity * 0.25 * each * 5 },
-          ]
-        : [
-            { label: 'Records', detail: '302 records and their indexes', rate: '$0.25 per GB a month', quantity, usd: (usd * 0.25) / 0.45 },
-            { label: 'Backups', detail: 'Any second of the last 35 days can be restored', rate: '$0.20 per GB a month', quantity, usd: (usd * 0.2) / 0.45 },
-          ]
-      return { ...spec, quantity, usd, daily, dailyQuantity, projects: [], parts }
+    const requests = spec.key === 'database-requests'
+    const quantity = requests ? 60_000 * elapsedDays * monthTrend : 0.0005
+    const dailyQuantity = requests ? dayScale.map((s) => (quantity * s) / dayScaleSum) : dayParts.map((p) => (p > 0 ? quantity : 0))
+    const daily = requests ? dailyQuantity.map((q) => q * (0.75 * each + 0.25 * each * 5)) : days.map((t, d) => (quantity * each * dayParts[d]) / daysInCalendarMonthOf(t))
+    const usd = daily.reduce((a, b) => a + b, 0)
+    const parts = requests
+      ? [
+          { label: 'Reads', detail: 'The dashboard and deploys reading records, a unit for each 4 KB', rate: '$0.125 per million', quantity: quantity * 0.75, usd: quantity * 0.75 * each },
+          { label: 'Writes', detail: 'Deploys and changes writing records and their indexes, a unit for each 1 KB', rate: '$0.625 per million', quantity: quantity * 0.25, usd: quantity * 0.25 * each * 5 },
+        ]
+      : [
+          { label: 'Records', detail: '302 records and their indexes', rate: '$0.25 per GB a month', quantity, usd: (usd * 0.25) / 0.45 },
+          { label: 'Backups', detail: 'Any second of the last 35 days can be restored', rate: '$0.20 per GB a month', quantity, usd: (usd * 0.2) / 0.45 },
+        ]
+    return { ...spec, quantity, usd, daily, dailyQuantity, projects: [], parts }
+  })
+  const sharedFixedUsd = fixedAndDbItems.reduce((a, i) => a + i.usd, 0)
+
+  const meteredItems: UsageItem[] = meteredSpecs.map(({ price: each, ...spec }) => {
+    const dailyQuantity = days.map(() => 0)
+    const projects: ProjectUsage[] = []
+    for (const p of projectRows) {
+      const dq = p.allDailyQty[spec.key]
+      let qty = 0
+      for (let d = 0; d < days.length; d++) {
+        dailyQuantity[d] += dq[d]
+        qty += dq[d]
+      }
+      if (qty > 0) projects.push({ project: p.project, quantity: qty, usd: qty * each })
     }
-    const projects: ProjectUsage[] = perProject
-      .map((p) => ({ project: p.project, quantity: p.quantity[spec.key] ?? 0, usd: (p.quantity[spec.key] ?? 0) * each }))
-      .filter((p) => p.quantity > 0)
-      .sort((a, b) => b.usd - a.usd || b.quantity - a.quantity)
+    projects.sort((a, b) => b.usd - a.usd || b.quantity - a.quantity)
     const quantity = projects.reduce((a, p) => a + p.quantity, 0)
-    const dailyQuantity = weights.map((w) => (quantity * w) / weightSum)
-    const item: UsageItem = { ...spec, quantity, usd: quantity * each, daily: dailyQuantity.map((q) => q * each), dailyQuantity, projects }
-    if (spec.key === 'cache-reads') {
-      // Of what the cache served: 7% stale, 1% the build's pages, the rest fresh (86% of what it looked at).
+    const daily = dailyQuantity.map((q) => q * each)
+    const item: UsageItem = { ...spec, quantity, usd: quantity * each, daily, dailyQuantity, projects }
+    if (spec.key === 'cache-reads' && quantity > 0) {
       const [stale, prerender] = [Math.round(quantity * 0.075), Math.round(quantity * 0.011)]
       item.parts = [
         { label: 'Fresh', detail: '86% of the requests the cache looked at', rate: 'No charge', quantity: quantity - stale - prerender, usd: 0 },
@@ -1368,33 +1494,97 @@ export function usage(now: number): Usage {
     }
     return item
   })
-  // Packed workers cost about 21–43% less than a worker per request, and a worker serves 6 to 12 requests.
-  const [duration, invocations] = items
-  duration.alone = { quantity: duration.quantity / 0.68, usd: duration.usd / 0.68 }
-  invocations.alone = { quantity: invocations.quantity * 9, usd: invocations.usd * 9 }
 
-  // The free allowances, in an account that runs a little else beside these projects: a few functions and some traffic of its own.
-  const meters: Record<string, Meter> = {}
-  const meter = (key: string, keys: string[]) => {
-    const list = items.filter((i) => keys.includes(i.key))
-    if (list.length) meters[key] = { mine: days.map((_, d) => list.reduce((a, i) => a + (i.dailyQuantity[d] ?? 0), 0)), costs: Object.fromEntries(list.map((i) => [i.key, i.daily])) }
+  const durationItem = meteredItems.find((i) => i.key === 'duration')
+  const invocationsItem = meteredItems.find((i) => i.key === 'invocations')
+  if (durationItem && durationItem.usd > 0) durationItem.alone = { quantity: durationItem.quantity / 0.68, usd: durationItem.usd / 0.68 }
+  if (invocationsItem && invocationsItem.usd > 0) invocationsItem.alone = { quantity: invocationsItem.quantity * 9, usd: invocationsItem.usd * 9 }
+
+  const items: UsageItem[] = USAGE_ITEMS.flatMap((spec) => {
+    const found = meteredItems.find((i) => i.key === spec.key) ?? fixedAndDbItems.find((i) => i.key === spec.key)
+    return found ? [found] : []
+  })
+
+  const projectBreakdowns: UsageProjectBreakdown[] = projectRows
+    .map((p) => {
+      let functionsUsd = 0
+      let transferUsd = 0
+      let otherUsd = 0
+      const pItems: UsageProjectBreakdown['items'] = []
+      for (const spec of meteredSpecs) {
+        const qty = p.allDailyQty[spec.key].reduce((a, b) => a + b, 0)
+        if (qty <= 0) continue
+        const u = qty * spec.price
+        if (spec.group === 'functions') functionsUsd += u
+        else if (spec.group === 'transfer') transferUsd += u
+        else otherUsd += u
+        pItems.push({ key: spec.key, label: spec.label, group: spec.group, unit: spec.unit, quantity: qty, usd: u })
+      }
+      pItems.sort((a, b) => b.usd - a.usd || b.quantity - a.quantity)
+      return {
+        project: p.project,
+        usd: p.allEnvUsd,
+        functionsUsd,
+        transferUsd,
+        otherUsd,
+        productionUsd: p.prodTotalUsd,
+        previewUsd: p.prevTotalUsd,
+        daily: p.totalDailyUsd,
+        items: pItems,
+      }
+    })
+    .filter((p) => p.usd > 0 || p.items.length > 0)
+    .sort((a, b) => b.usd - a.usd || a.project.localeCompare(b.project))
+
+  const fullMeters: Record<string, Meter> = {}
+  const fullMeter = (key: string, keys: string[]) => {
+    const mine = days.map((_, d) =>
+      projectRows.reduce((a, p) => a + keys.reduce((s, k) => s + p.allDailyQty[k][d], 0), 0),
+    )
+    const costs: Record<string, number[]> = {}
+    for (const k of keys) {
+      const each = price(k)
+      costs[k] = days.map((_, d) => projectRows.reduce((a, p) => a + p.allDailyQty[k][d] * each, 0))
+    }
+    fullMeters[key] = { mine, costs }
   }
-  meter('function-time', ['duration', 'builds'])
-  meter('invocations', ['invocations'])
-  meter('transfer', ['transfer'])
-  // The two routers are of the size with hours free while the offer lasts: $0.0168 and $0.02 an hour.
-  const hours = days.map((t) => 48 * part(t))
-  meters.machines = { mine: hours, costs: { routing: hours.map((h) => h * 0.0184) } }
+  fullMeter('function-time', ['duration', 'builds'])
+  fullMeter('invocations', ['invocations'])
+  fullMeter('transfer', ['transfer'])
+  const hours = dayParts.map((p) => 48 * p)
+  fullMeters.machines = { mine: hours, costs: { routing: hours.map((h) => h * 0.0184) } }
   const elsewhere: Record<string, number> = { 'function-time': 0.4, invocations: 2_000, transfer: 1.2 }
-  const through = Math.floor((now - DAY) / DAY) * DAY
+  const through = complete ? to : Math.floor((now - DAY) / DAY) * DAY
   const account: AccountUse = {
     through,
     days: days
       .filter((t) => t < through)
-      .map((day, d) => ({ day, use: Object.fromEntries(Object.entries(meters).map(([k, m]) => [k, { quantity: m.mine[d] + (elsewhere[k] ?? 0), cost: 0 }])) })),
+      .map((day, d) => ({ day, use: Object.fromEntries(Object.entries(fullMeters).map(([k, m]) => [k, { quantity: m.mine[d] + (elsewhere[k] ?? 0), cost: 0 }])) })),
   }
-  const free = freeAllowances(meters, account, { from, to: now, since: from, daysInMonth })
-  return { from, to: now, daysInMonth, since: from, days, items, free, freeKnown: true, taxRate: 0.15 }
+  const free = freeAllowances(fullMeters, account, { from, to, since: from, daysInMonth })
+
+  const base: Usage = {
+    from,
+    to,
+    daysInMonth,
+    since: from,
+    days,
+    items,
+    free,
+    freeKnown: true,
+    taxRate: 0.15,
+    isCurrentMonth,
+    complete,
+    env: 'all',
+    selectedProjects: [],
+    allProjects,
+    allUsageUsd,
+    sharedFixedUsd,
+    projects: projectBreakdowns,
+    slices,
+    aloneSlices,
+  }
+  return query?.env || query?.projects?.length ? filterUsage(base, query.env, query.projects) : base
 }
 
 /* ── infrastructure ──────────────────────────────────────────── */

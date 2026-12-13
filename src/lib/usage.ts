@@ -5,7 +5,7 @@
  * wants "function duration", not the name of the machine that ran it.
  */
 
-import type { UsageItem, UsageUnit } from './data/types'
+import type { ProjectUsage, Usage, UsageEnv, UsageItem, UsagePeriodQuery, UsageProjectBreakdown, UsageQuery, UsageUnit } from './data/types'
 
 export type UsageItemSpec = Pick<UsageItem, 'key' | 'label' | 'group' | 'fixed' | 'unit' | 'rate' | 'about'> & {
   /** Dollars per unit (GB-hour, invocation, GB), or per month for a fixed item. */
@@ -272,4 +272,412 @@ export function usageQuantity(unit: UsageUnit, q: number) {
 /** What the unit is called in a heading or a switch: "GB-hours", "Invocations", "GB". */
 export function usageUnitName(unit: UsageUnit) {
   return { 'gb-hours': 'GB-hours', invocations: 'Invocations', gb: 'GB', days: 'Days', requests: 'Requests', images: 'Resizes' }[unit]
+}
+
+/* ── periods, date ranges & filters ──────────────────────────── */
+
+const DAY_MS = 86_400_000
+const MONTH_KEY = /^(\d{4})-(0[1-9]|1[0-2])$/
+const ISO_DATE = /^(\d{4})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/
+const PROJECT_KEY = /^[a-z0-9-]{1,40}$/
+
+export const USAGE_ENVS: { value: UsageEnv; label: string }[] = [
+  { value: 'all', label: 'All environments' },
+  { value: 'production', label: 'Production' },
+  { value: 'preview', label: 'Preview' },
+]
+
+export const isUsageEnv = (v: unknown): v is UsageEnv => v === 'all' || v === 'production' || v === 'preview'
+
+export const USAGE_ROLLING = [
+  { value: '7d', label: 'Last 7 days', days: 7 },
+  { value: '14d', label: 'Last 14 days', days: 14 },
+  { value: '30d', label: 'Last 30 days', days: 30 },
+] as const
+
+export type UsageRolling = (typeof USAGE_ROLLING)[number]['value']
+export const isUsageRolling = (v: unknown): v is UsageRolling => USAGE_ROLLING.some((r) => r.value === v)
+
+const monthLabelFmt = new Intl.DateTimeFormat('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' })
+const shortDayFmt = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
+const shortDayYearFmt = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })
+
+/** UTC `YYYY-MM` key for a timestamp. */
+export function monthKeyOf(ms: number) {
+  const d = new Date(ms)
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`
+}
+
+/** Number of calendar days in the UTC month containing `ms` (28–31), for accurate daily proration of monthly prices. */
+export function daysInCalendarMonthOf(ms: number) {
+  const d = new Date(ms)
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate()
+}
+
+/** UTC `YYYY-MM-DD` date string for a timestamp. */
+export function isoDateOf(ms: number) {
+  const d = new Date(ms)
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`
+}
+
+/** Parse a UTC `YYYY-MM-DD` string into midnight UTC ms, or null if invalid (e.g. Feb 30). */
+export function parseIsoDate(s: unknown): number | null {
+  if (typeof s !== 'string') return null
+  const m = ISO_DATE.exec(s.trim())
+  if (!m) return null
+  const [y, mo, day] = [Number(m[1]), Number(m[2]) - 1, Number(m[3])]
+  const t = Date.UTC(y, mo, day)
+  const check = new Date(t)
+  if (check.getUTCFullYear() !== y || check.getUTCMonth() !== mo || check.getUTCDate() !== day) return null
+  return t
+}
+
+/** Available billing months (current month first, plus previous `count - 1` calendar months). */
+export function billingMonths(now: number, count = 6): { key: string; label: string; range: string; current: boolean }[] {
+  const d = new Date(now)
+  const y = d.getUTCFullYear()
+  const mo = d.getUTCMonth()
+  return Array.from({ length: count }, (_, i) => {
+    const start = Date.UTC(y, mo - i, 1)
+    const end = Date.UTC(y, mo - i + 1, 0)
+    const current = i === 0
+    return {
+      key: monthKeyOf(start),
+      label: monthLabelFmt.format(start),
+      range: current ? `${shortDayFmt.format(start)} – today` : `${shortDayFmt.format(start)} – ${shortDayFmt.format(end)}`,
+      current,
+    }
+  })
+}
+
+/** Normalize only the period fields (used for server fetching so project/env changes never trigger network fetches). */
+export function normalizeUsagePeriodQuery(raw?: UsagePeriodQuery | null, now = Date.now()): UsagePeriodQuery {
+  if (!raw) return {}
+  const curMonth = monthKeyOf(now)
+  const out: UsagePeriodQuery = {}
+  if (typeof raw.period === 'string') {
+    if (raw.period === 'custom') {
+      const f = parseIsoDate(raw.from)
+      const t = parseIsoDate(raw.to)
+      if (f != null && t != null && f <= t) {
+        out.period = 'custom'
+        out.from = isoDateOf(f)
+        out.to = isoDateOf(t)
+      }
+    } else if (isUsageRolling(raw.period)) {
+      out.period = raw.period
+    } else if (MONTH_KEY.test(raw.period) && raw.period !== curMonth) {
+      out.period = raw.period
+    }
+  }
+  return out
+}
+
+/** Normalize a raw UsageQuery from URL search params or server inputs. */
+export function normalizeUsageQuery(raw?: UsageQuery | null, now = Date.now()): UsageQuery {
+  if (!raw) return {}
+  const out: UsageQuery = normalizeUsagePeriodQuery(raw, now)
+  if (isUsageEnv(raw.env) && raw.env !== 'all') out.env = raw.env
+  if (Array.isArray(raw.projects)) {
+    const clean = [...new Set(raw.projects.filter((p): p is string => typeof p === 'string' && PROJECT_KEY.test(p)))].sort()
+    if (clean.length) out.projects = clean
+  }
+  return out
+}
+
+export type ResolvedUsageWindow = {
+  kind: 'month' | 'rolling' | 'custom'
+  periodKey: string
+  label: string
+  shortRange: string
+  from: number
+  to: number
+  days: number[]
+  daysInMonth: number
+  isCurrentMonth: boolean
+  complete: boolean
+  startDate: string
+  endDate: string
+}
+
+/**
+ * Turn a UsageQuery into concrete UTC bounds, day buckets and human labels.
+ * Calendar months show every day of the month (so the current month keeps future days
+ * empty as a progress frame); rolling and custom ranges show only their selected days.
+ */
+export function resolveUsageWindow(query: UsageQuery | undefined, now: number): ResolvedUsageWindow {
+  const todayStart = Math.floor(now / DAY_MS) * DAY_MS
+  const curMonthKey = monthKeyOf(now)
+  const curYear = new Date(now).getUTCFullYear()
+  const period = query?.period
+
+  if (period === 'custom') {
+    const rawFrom = parseIsoDate(query?.from)
+    const rawTo = parseIsoDate(query?.to)
+    if (rawFrom != null && rawTo != null) {
+      const endDay = Math.min(todayStart, Math.max(rawFrom, rawTo))
+      const startDay = Math.max(endDay - 92 * DAY_MS, Math.min(rawFrom, endDay))
+      const count = Math.round((endDay - startDay) / DAY_MS) + 1
+      const days = Array.from({ length: count }, (_, i) => startDay + i * DAY_MS)
+      const includesToday = endDay === todayStart
+      const to = includesToday ? now : endDay + DAY_MS
+      const sameYear = new Date(startDay).getUTCFullYear() === curYear && new Date(endDay).getUTCFullYear() === curYear
+      const fmt = sameYear ? shortDayFmt : shortDayYearFmt
+      const label = count === 1 ? fmt.format(startDay) : `${fmt.format(startDay)} – ${fmt.format(endDay)}`
+      return {
+        kind: 'custom',
+        periodKey: 'custom',
+        label,
+        shortRange: count === 1 ? '1 day' : `${count} days`,
+        from: startDay,
+        to,
+        days,
+        daysInMonth: count,
+        isCurrentMonth: false,
+        complete: !includesToday,
+        startDate: isoDateOf(startDay),
+        endDate: isoDateOf(endDay),
+      }
+    }
+  }
+
+  if (isUsageRolling(period)) {
+    const spec = USAGE_ROLLING.find((r) => r.value === period)!
+    const startDay = todayStart - (spec.days - 1) * DAY_MS
+    const days = Array.from({ length: spec.days }, (_, i) => startDay + i * DAY_MS)
+    return {
+      kind: 'rolling',
+      periodKey: spec.value,
+      label: spec.label,
+      shortRange: `${shortDayFmt.format(startDay)} – today`,
+      from: startDay,
+      to: now,
+      days,
+      daysInMonth: spec.days,
+      isCurrentMonth: false,
+      complete: false,
+      startDate: isoDateOf(startDay),
+      endDate: isoDateOf(todayStart),
+    }
+  }
+
+  const m = typeof period === 'string' ? MONTH_KEY.exec(period) : null
+  const d = new Date(now)
+  let year = d.getUTCFullYear()
+  let month = d.getUTCMonth()
+  if (m) {
+    const [py, pm] = [Number(m[1]), Number(m[2]) - 1]
+    const requestedStart = Date.UTC(py, pm, 1)
+    const oldestAllowed = Date.UTC(year, month - 12, 1)
+    if (requestedStart <= Date.UTC(year, month, 1) && requestedStart >= oldestAllowed) {
+      year = py
+      month = pm
+    }
+  }
+  const from = Date.UTC(year, month, 1)
+  const nextMonth = Date.UTC(year, month + 1, 1)
+  const daysInMonth = Math.round((nextMonth - from) / DAY_MS)
+  const days = Array.from({ length: daysInMonth }, (_, i) => from + i * DAY_MS)
+  const key = monthKeyOf(from)
+  const isCurrentMonth = key === curMonthKey
+  const to = isCurrentMonth ? now : nextMonth
+  const endDay = isCurrentMonth ? todayStart : nextMonth - DAY_MS
+  return {
+    kind: 'month',
+    periodKey: key,
+    label: monthLabelFmt.format(from),
+    shortRange: isCurrentMonth ? `${shortDayFmt.format(from)} – today` : `${shortDayFmt.format(from)} – ${shortDayFmt.format(endDay)}`,
+    from,
+    to,
+    days,
+    daysInMonth,
+    isCurrentMonth,
+    complete: !isCurrentMonth,
+    startDate: isoDateOf(from),
+    endDate: isoDateOf(endDay),
+  }
+}
+
+/**
+ * Filter a period's `Usage` instantaneously on the client by environment
+ * (`production` / `preview`) and selected projects. Fixed platform costs,
+ * account-wide free allowances and tax rate stay unchanged from the period.
+ */
+export function filterUsage(base: Usage, env: UsageEnv = 'all', projects: string[] = []): Usage {
+  const selectedList = projects.length ? [...new Set(projects)].sort() : []
+  const selectedSet = selectedList.length ? new Set(selectedList) : null
+  const scoped = env !== 'all' || selectedSet !== null
+  if (!scoped) return base
+
+  const slices = base.slices
+  if (!slices) return { ...base, env, selectedProjects: selectedList }
+
+  const nDays = base.days.length
+  const matchEnv = (sliceEnv: 'production' | 'preview' | 'all') => (env === 'all' ? true : sliceEnv === env)
+
+  // Per-project totals in the selected environment (for the Projects picker), plus prod/preview splits across all slices.
+  const envTotals = new Map<string, number>()
+  const prodTotals = new Map<string, number>()
+  const prevTotals = new Map<string, number>()
+  for (const p of base.allProjects ?? []) envTotals.set(p.project, 0)
+  for (const s of slices) {
+    let u = 0
+    for (let d = 0; d < s.daily.length; d++) u += s.daily[d]
+    if (s.env === 'production') prodTotals.set(s.project, (prodTotals.get(s.project) ?? 0) + u)
+    else if (s.env === 'preview') prevTotals.set(s.project, (prevTotals.get(s.project) ?? 0) + u)
+    if (matchEnv(s.env)) envTotals.set(s.project, (envTotals.get(s.project) ?? 0) + u)
+  }
+  const allProjects = [...envTotals]
+    .map(([project, usd]) => ({ project, usd }))
+    .sort((a, b) => b.usd - a.usd || a.project.localeCompare(b.project))
+
+  // Active slices matching both environment and selected projects.
+  const activeSlices = slices.filter((s) => matchEnv(s.env) && (!selectedSet || selectedSet.has(s.project)))
+  const slicesByItem = new Map<string, typeof activeSlices>()
+  for (const s of activeSlices) {
+    const arr = slicesByItem.get(s.item)
+    if (arr) arr.push(s)
+    else slicesByItem.set(s.item, [s])
+  }
+
+  // Concurrent-compute savings for the filtered scope.
+  const aloneSlices = (base.aloneSlices ?? []).filter((a) => (env === 'all' || a.env === env) && (!selectedSet || selectedSet.has(a.project)))
+  const aloneDurationQty = aloneSlices.reduce((sum, a) => sum + a.durationGbHours, 0)
+  const aloneInvQty = aloneSlices.reduce((sum, a) => sum + a.invocations, 0)
+  const durationPrice = USAGE_ITEMS.find((i) => i.key === 'duration')?.price ?? 0
+  const invPrice = USAGE_ITEMS.find((i) => i.key === 'invocations')?.price ?? 0
+
+  const specByKey = new Map(USAGE_ITEMS.map((s) => [s.key, s]))
+
+  // Rebuild items: keep fixed platform items untouched; omit shared database items; aggregate metered items from slices.
+  const items: UsageItem[] = []
+  for (const orig of base.items) {
+    if (orig.fixed) {
+      items.push(orig)
+      continue
+    }
+    if (orig.group === 'database') continue
+    const list = slicesByItem.get(orig.key) ?? []
+    if (!list.length) {
+      // Keep zeroed core items that have a price or were present? Preserve core items (functions/transfer) at $0; drop empty optional items like images/cache/storage.
+      if (orig.group === 'functions' || orig.group === 'transfer') {
+        if (orig.key === 'builds' && orig.projects.length === 0) continue
+        items.push({
+          ...orig,
+          quantity: 0,
+          usd: 0,
+          daily: Array(nDays).fill(0),
+          dailyQuantity: Array(nDays).fill(0),
+          projects: [],
+          alone: undefined,
+          parts: undefined,
+        })
+      }
+      continue
+    }
+
+    const daily = Array<number>(nDays).fill(0)
+    const dailyQuantity = Array<number>(nDays).fill(0)
+    const perProject = new Map<string, { quantity: number; usd: number }>()
+    for (const s of list) {
+      let pq = 0
+      let pu = 0
+      for (let d = 0; d < nDays; d++) {
+        const q = s.dailyQuantity[d] ?? 0
+        const u = s.daily[d] ?? 0
+        dailyQuantity[d] += q
+        daily[d] += u
+        pq += q
+        pu += u
+      }
+      const cur = perProject.get(s.project) ?? { quantity: 0, usd: 0 }
+      perProject.set(s.project, { quantity: cur.quantity + pq, usd: cur.usd + pu })
+    }
+    const projList: ProjectUsage[] = [...perProject]
+      .map(([project, m]) => ({ project, ...m }))
+      .filter((p) => p.quantity > 0 || p.usd > 0)
+      .sort((a, b) => b.usd - a.usd || b.quantity - a.quantity)
+    const quantity = projList.reduce((a, p) => a + p.quantity, 0)
+    const usd = projList.reduce((a, p) => a + p.usd, 0)
+    let alone: UsageItem['alone']
+    if (orig.key === 'duration' && usd > 0 && aloneDurationQty > 0) alone = { quantity: aloneDurationQty, usd: aloneDurationQty * durationPrice }
+    else if (orig.key === 'invocations' && usd > 0 && aloneInvQty > 0) alone = { quantity: aloneInvQty, usd: aloneInvQty * invPrice }
+
+    // Scale parts proportionally only for cache-reads (fresh/stale/prerender shares) when non-zero; drop unattributed account parts on scoped views.
+    let parts: UsageItem['parts']
+    if (orig.key === 'cache-reads' && orig.parts && orig.quantity > 0 && quantity > 0) {
+      const ratio = quantity / orig.quantity
+      parts = orig.parts.map((pt) => ({ ...pt, quantity: pt.quantity != null ? Math.round(pt.quantity * ratio) : undefined }))
+    }
+    items.push({ ...orig, quantity, usd, daily, dailyQuantity, projects: projList, alone, parts })
+  }
+
+  // Rebuild per-project breakdowns for the `By project` table & project-stacked chart.
+  const projMap = new Map<
+    string,
+    {
+      usd: number
+      functionsUsd: number
+      transferUsd: number
+      otherUsd: number
+      daily: number[]
+      items: Map<string, { quantity: number; usd: number }>
+    }
+  >()
+  for (const s of activeSlices) {
+    let entry = projMap.get(s.project)
+    if (!entry) {
+      entry = { usd: 0, functionsUsd: 0, transferUsd: 0, otherUsd: 0, daily: Array(nDays).fill(0), items: new Map() }
+      projMap.set(s.project, entry)
+    }
+    let sq = 0
+    let su = 0
+    for (let d = 0; d < nDays; d++) {
+      const u = s.daily[d] ?? 0
+      entry.daily[d] += u
+      sq += s.dailyQuantity[d] ?? 0
+      su += u
+    }
+    entry.usd += su
+    const spec = specByKey.get(s.item)
+    if (spec?.group === 'functions') entry.functionsUsd += su
+    else if (spec?.group === 'transfer') entry.transferUsd += su
+    else entry.otherUsd += su
+    const prev = entry.items.get(s.item) ?? { quantity: 0, usd: 0 }
+    entry.items.set(s.item, { quantity: prev.quantity + sq, usd: prev.usd + su })
+  }
+
+  const projectBreakdowns: UsageProjectBreakdown[] = [...projMap]
+    .map(([project, e]) => {
+      const pItems: UsageProjectBreakdown['items'] = []
+      for (const [key, m] of e.items) {
+        if (m.quantity <= 0 && m.usd <= 0) continue
+        const spec = specByKey.get(key)
+        if (!spec) continue
+        pItems.push({ key, label: spec.label, group: spec.group, unit: spec.unit, quantity: m.quantity, usd: m.usd })
+      }
+      pItems.sort((a, b) => b.usd - a.usd || b.quantity - a.quantity)
+      return {
+        project,
+        usd: e.usd,
+        functionsUsd: e.functionsUsd,
+        transferUsd: e.transferUsd,
+        otherUsd: e.otherUsd,
+        productionUsd: prodTotals.get(project) ?? 0,
+        previewUsd: prevTotals.get(project) ?? 0,
+        daily: e.daily,
+        items: pItems,
+      }
+    })
+    .filter((p) => p.usd > 0 || p.items.length > 0)
+    .sort((a, b) => b.usd - a.usd || a.project.localeCompare(b.project))
+
+  return {
+    ...base,
+    items,
+    projects: projectBreakdowns,
+    allProjects,
+    env,
+    selectedProjects: selectedList,
+  }
 }

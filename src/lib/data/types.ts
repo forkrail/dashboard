@@ -603,14 +603,72 @@ export type UsageItem = {
   monthly?: number
 }
 
+/** Environment scope for usage filtering. */
+export type UsageEnv = 'all' | 'production' | 'preview'
+
+/** Query parameters for fetching a billing period / date range from the server. */
+export type UsagePeriodQuery = {
+  /** Calendar month (`YYYY-MM`), rolling window (`7d`, `14d`, `30d`), or `custom` with `from`/`to`. Omitted = current billing month. */
+  period?: string
+  /** Custom range start (`YYYY-MM-DD`, UTC, inclusive). */
+  from?: string
+  /** Custom range end (`YYYY-MM-DD`, UTC, inclusive). */
+  to?: string
+}
+
+/** Query parameters for filtering the Usage page. */
+export type UsageQuery = UsagePeriodQuery & {
+  /** Environment filter (`all` when omitted). */
+  env?: UsageEnv
+  /** Selected project ids (empty/omitted = all projects). */
+  projects?: string[]
+}
+
+/**
+ * Compact per-(project, env, item) daily metered usage carried on a period's
+ * `Usage` response so selecting projects or Production/Preview filters
+ * instantaneously on the client with zero extra server or ClickHouse calls.
+ * `env: 'all'` marks items split by project but not environment (e.g. live S3 storage).
+ */
+export type UsageSlice = {
+  project: string
+  env: 'production' | 'preview' | 'all'
+  item: string
+  dailyQuantity: number[]
+  daily: number[]
+}
+
+/** Per-(project, env) "without concurrent compute" totals for savings tooltips when filtered. */
+export type UsageAloneSlice = {
+  project: string
+  env: 'production' | 'preview'
+  durationGbHours: number
+  invocations: number
+}
+
+/** One project's metered usage across all items in the selected period and environment. */
+export type UsageProjectBreakdown = {
+  project: string
+  usd: number
+  functionsUsd: number
+  transferUsd: number
+  otherUsd: number
+  productionUsd: number
+  previewUsd: number
+  /** Daily metered cost aligned to `Usage.days`. */
+  daily: number[]
+  /** Non-zero items for this project, costliest first. */
+  items: { key: string; label: string; group: UsageItem['group']; unit: UsageUnit; quantity: number; usd: number }[]
+}
+
 export type Usage = {
-  /** The month, and how far into it we are. */
+  /** The period start and end (ms, UTC). */
   from: number
   to: number
   daysInMonth: number
-  /** When costs start counting: the month's start, or the first day with traffic in the first month. */
+  /** When costs start counting: the period's start, or the first day with traffic in the first month. */
   since: number
-  /** The start of every day of the month (UTC), the ones to come included. */
+  /** The start of every day of the period (UTC); for the current month, days to come are included. */
   days: number[]
   /** At list price: the free allowances are taken off apart (`free`). */
   items: UsageItem[]
@@ -620,6 +678,26 @@ export type Usage = {
   freeKnown?: boolean
   /** The tax the account's bill adds, as a share of what it charges (0.149), when it could be read. */
   taxRate?: number
+  /** Whether the selected period is the current billing month (shows pace & team budget). */
+  isCurrentMonth?: boolean
+  /** Whether the selected period has already ended (no partial "today" bar). */
+  complete?: boolean
+  /** Active environment filter. */
+  env?: UsageEnv
+  /** Active project filter (empty when all projects are included). */
+  selectedProjects?: string[]
+  /** Every project with metered cost in this period & environment (before project filtering), for the project picker. */
+  allProjects?: { project: string; usd: number }[]
+  /** Metered usage total across all projects & environments in this period, for share context when scoped. */
+  allUsageUsd?: number
+  /** Shared fixed platform + database cost excluded when scoped to specific projects or an environment. */
+  sharedFixedUsd?: number
+  /** Per-project metered breakdown for the selected scope, costliest first. */
+  projects?: UsageProjectBreakdown[]
+  /** Compact per-(project, env, item) daily slices for instant client-side filtering. */
+  slices?: UsageSlice[]
+  /** Per-(project, env) "without concurrent compute" totals for instant client-side savings calculation. */
+  aloneSlices?: UsageAloneSlice[]
 }
 
 /** What a free allowance is counted in. */

@@ -11,3 +11,6 @@ export const MAC_DOWNLOAD = '/download/mac'
 
 /** The public repository: releases, the installer and the Mac app. */
 export const GITHUB_URL = 'https://github.com/forkrail/forkrail'
+
+/** The public site's address: canonical links, the sitemap and structured data name pages under it. */
+export const SITE_ORIGIN = 'https://www.forkrail.com'

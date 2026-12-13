@@ -157,6 +157,9 @@ function FileView({ id, path }: { id: string; path: string }) {
         </p>
       ) : file.isError ? (
         <p className="px-5 py-6 text-sm text-error">{file.error.message}</p>
+      ) : 'demoHidden' in file.data ? (
+        // server/demo.ts: a file's text could name anything, so demo values leave it out.
+        <p className="px-5 py-6 text-sm text-muted-foreground">Not shown in demo mode.</p>
       ) : file.data.withheld ? (
         <p className="px-5 py-6 text-sm text-muted-foreground">Not shown: its name says it may hold secrets (keys, certificates, credentials).</p>
       ) : file.data.binary || file.data.text === null ? (

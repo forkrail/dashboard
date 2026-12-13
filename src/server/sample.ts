@@ -6,7 +6,7 @@
 
 import * as fx from '../lib/data/fixtures.ts'
 import { monthCost } from '../lib/allowances.ts'
-import type { BuildLogLine, BuildLogPage, Domain, DomainPlan, FunctionSettings, GitRepos, LineFilters, LogFilters, LogUpdate, ProjectRef, Range, RegionSettings, RegionStatus, RequestLog, ScheduleList, ScheduleRun, ScheduleStats, SourceFile, SourceListing } from '../lib/data/types.ts'
+import type { BuildLogLine, BuildLogPage, Domain, DomainPlan, FunctionSettings, GitRepos, LineFilters, LogFilters, LogUpdate, ProjectRef, Range, RegionSettings, RegionStatus, RequestLog, ScheduleList, ScheduleRun, ScheduleStats, SourceFile, SourceListing, UsageQuery } from '../lib/data/types.ts'
 import { awsRegions, FUNCTION_REGIONS } from '../lib/regions.ts'
 import { OWN_PROJECT } from './own.ts'
 import { LAST_RUNS, LAST_RUNS_DAYS, RUNS_PAGE, type RunsQuery, detailWindow, fillBuckets, runFailed, runSkipped } from '../lib/schedules.ts'
@@ -240,8 +240,8 @@ export async function webOnline(project: string, env: WebEnv, now: number) {
   return { online: was.webOnline(project, env, now), at: now }
 }
 
-export async function usage(now: number) {
-  return fx.usage(now)
+export async function usage(now: number, query?: UsageQuery) {
+  return fx.usage(now, query)
 }
 
 export async function infrastructure(now: number) {

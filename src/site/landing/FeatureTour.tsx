@@ -66,7 +66,7 @@ const MAIN: Feature[] = [
       { icon: <ShieldCheck className="text-warning" />, title: 'Attack mode on', sub: '5,441 requests stopped' },
       { icon: <Gauge className="text-signal-ink" />, title: 'Rate limited', sub: '3,177 requests, last 24 h' },
     ],
-    link: { to: '/docs/firewall-and-protection', label: 'Firewall and protection' },
+    link: { to: '/docs/firewall', label: 'Firewall and protection' },
   },
   {
     key: 'spend',

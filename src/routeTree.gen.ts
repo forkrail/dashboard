@@ -13,7 +13,9 @@ import { Route as AppRouteImport } from './routes/_app'
 import { Route as InstallRouteImport } from './routes/install'
 import { Route as InstallDotps1RouteImport } from './routes/install[.]ps1'
 import { Route as ProtectionRouteImport } from './routes/protection'
+import { Route as RobotsDottxtRouteImport } from './routes/robots[.]txt'
 import { Route as SignInRouteImport } from './routes/sign-in'
+import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
 import { Route as AppIndexRouteImport } from './routes/_app.index'
 import { Route as AppAccountRouteImport } from './routes/_app.account'
 import { Route as AppDeploymentsRouteImport } from './routes/_app.deployments'
@@ -31,7 +33,10 @@ import { Route as CompareSlugRouteImport } from './routes/compare.$slug'
 import { Route as DocsIndexRouteImport } from './routes/docs.index'
 import { Route as DocsSlugRouteImport } from './routes/docs.$slug'
 import { Route as DownloadMacRouteImport } from './routes/download.mac'
+import { Route as FrameworksIndexRouteImport } from './routes/frameworks.index'
+import { Route as FrameworksSlugRouteImport } from './routes/frameworks.$slug'
 import { Route as AppAccountIndexRouteImport } from './routes/_app.account.index'
+import { Route as AppAccountDemoRouteImport } from './routes/_app.account.demo'
 import { Route as AppObservabilityIndexRouteImport } from './routes/_app.observability.index'
 import { Route as AppObservabilityCacheRouteImport } from './routes/_app.observability.cache'
 import { Route as AppObservabilityExternalApisRouteImport } from './routes/_app.observability.external-apis'
@@ -104,9 +109,19 @@ const ProtectionRoute = ProtectionRouteImport.update({
   path: '/protection',
   getParentRoute: () => rootRouteImport,
 } as any)
+const RobotsDottxtRoute = RobotsDottxtRouteImport.update({
+  id: '/robots.txt',
+  path: '/robots.txt',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SignInRoute = SignInRouteImport.update({
   id: '/sign-in',
   path: '/sign-in',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SitemapDotxmlRoute = SitemapDotxmlRouteImport.update({
+  id: '/sitemap.xml',
+  path: '/sitemap.xml',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AppIndexRoute = AppIndexRouteImport.update({
@@ -194,9 +209,24 @@ const DownloadMacRoute = DownloadMacRouteImport.update({
   path: '/download/mac',
   getParentRoute: () => rootRouteImport,
 } as any)
+const FrameworksIndexRoute = FrameworksIndexRouteImport.update({
+  id: '/frameworks/',
+  path: '/frameworks/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const FrameworksSlugRoute = FrameworksSlugRouteImport.update({
+  id: '/frameworks/$slug',
+  path: '/frameworks/$slug',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AppAccountIndexRoute = AppAccountIndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => AppAccountRoute,
+} as any)
+const AppAccountDemoRoute = AppAccountDemoRouteImport.update({
+  id: '/demo',
+  path: '/demo',
   getParentRoute: () => AppAccountRoute,
 } as any)
 const AppObservabilityIndexRoute = AppObservabilityIndexRouteImport.update({
@@ -498,7 +528,9 @@ export interface FileRoutesByFullPath {
   '/install': typeof InstallRoute
   '/install.ps1': typeof InstallDotps1Route
   '/protection': typeof ProtectionRoute
+  '/robots.txt': typeof RobotsDottxtRoute
   '/sign-in': typeof SignInRoute
+  '/sitemap.xml': typeof SitemapDotxmlRoute
   '/account': typeof AppAccountRouteWithChildren
   '/deployments': typeof AppDeploymentsRoute
   '/domains': typeof AppDomainsRoute
@@ -513,8 +545,11 @@ export interface FileRoutesByFullPath {
   '/compare/$slug': typeof CompareSlugRoute
   '/docs/$slug': typeof DocsSlugRoute
   '/download/mac': typeof DownloadMacRoute
+  '/frameworks/$slug': typeof FrameworksSlugRoute
   '/compare/': typeof CompareIndexRoute
   '/docs/': typeof DocsIndexRoute
+  '/frameworks/': typeof FrameworksIndexRoute
+  '/account/demo': typeof AppAccountDemoRoute
   '/observability/cache': typeof AppObservabilityCacheRoute
   '/observability/external-apis': typeof AppObservabilityExternalApisRoute
   '/observability/functions': typeof AppObservabilityFunctionsRoute
@@ -573,7 +608,9 @@ export interface FileRoutesByTo {
   '/install': typeof InstallRoute
   '/install.ps1': typeof InstallDotps1Route
   '/protection': typeof ProtectionRoute
+  '/robots.txt': typeof RobotsDottxtRoute
   '/sign-in': typeof SignInRoute
+  '/sitemap.xml': typeof SitemapDotxmlRoute
   '/deployments': typeof AppDeploymentsRoute
   '/domains': typeof AppDomainsRoute
   '/environment-variables': typeof AppEnvironmentVariablesRoute
@@ -585,9 +622,12 @@ export interface FileRoutesByTo {
   '/compare/$slug': typeof CompareSlugRoute
   '/docs/$slug': typeof DocsSlugRoute
   '/download/mac': typeof DownloadMacRoute
+  '/frameworks/$slug': typeof FrameworksSlugRoute
   '/': typeof AppIndexRoute
   '/compare': typeof CompareIndexRoute
   '/docs': typeof DocsIndexRoute
+  '/frameworks': typeof FrameworksIndexRoute
+  '/account/demo': typeof AppAccountDemoRoute
   '/observability/cache': typeof AppObservabilityCacheRoute
   '/observability/external-apis': typeof AppObservabilityExternalApisRoute
   '/observability/functions': typeof AppObservabilityFunctionsRoute
@@ -644,7 +684,9 @@ export interface FileRoutesById {
   '/install': typeof InstallRoute
   '/install.ps1': typeof InstallDotps1Route
   '/protection': typeof ProtectionRoute
+  '/robots.txt': typeof RobotsDottxtRoute
   '/sign-in': typeof SignInRoute
+  '/sitemap.xml': typeof SitemapDotxmlRoute
   '/_app/account': typeof AppAccountRouteWithChildren
   '/_app/deployments': typeof AppDeploymentsRoute
   '/_app/domains': typeof AppDomainsRoute
@@ -659,9 +701,12 @@ export interface FileRoutesById {
   '/compare/$slug': typeof CompareSlugRoute
   '/docs/$slug': typeof DocsSlugRoute
   '/download/mac': typeof DownloadMacRoute
+  '/frameworks/$slug': typeof FrameworksSlugRoute
   '/_app/': typeof AppIndexRoute
   '/compare/': typeof CompareIndexRoute
   '/docs/': typeof DocsIndexRoute
+  '/frameworks/': typeof FrameworksIndexRoute
+  '/_app/account/demo': typeof AppAccountDemoRoute
   '/_app/observability/cache': typeof AppObservabilityCacheRoute
   '/_app/observability/external-apis': typeof AppObservabilityExternalApisRoute
   '/_app/observability/functions': typeof AppObservabilityFunctionsRoute
@@ -723,7 +768,9 @@ export interface FileRouteTypes {
     | '/install'
     | '/install.ps1'
     | '/protection'
+    | '/robots.txt'
     | '/sign-in'
+    | '/sitemap.xml'
     | '/account'
     | '/deployments'
     | '/domains'
@@ -738,8 +785,11 @@ export interface FileRouteTypes {
     | '/compare/$slug'
     | '/docs/$slug'
     | '/download/mac'
+    | '/frameworks/$slug'
     | '/compare/'
     | '/docs/'
+    | '/frameworks/'
+    | '/account/demo'
     | '/observability/cache'
     | '/observability/external-apis'
     | '/observability/functions'
@@ -798,7 +848,9 @@ export interface FileRouteTypes {
     | '/install'
     | '/install.ps1'
     | '/protection'
+    | '/robots.txt'
     | '/sign-in'
+    | '/sitemap.xml'
     | '/deployments'
     | '/domains'
     | '/environment-variables'
@@ -810,9 +862,12 @@ export interface FileRouteTypes {
     | '/compare/$slug'
     | '/docs/$slug'
     | '/download/mac'
+    | '/frameworks/$slug'
     | '/'
     | '/compare'
     | '/docs'
+    | '/frameworks'
+    | '/account/demo'
     | '/observability/cache'
     | '/observability/external-apis'
     | '/observability/functions'
@@ -868,7 +923,9 @@ export interface FileRouteTypes {
     | '/install'
     | '/install.ps1'
     | '/protection'
+    | '/robots.txt'
     | '/sign-in'
+    | '/sitemap.xml'
     | '/_app/account'
     | '/_app/deployments'
     | '/_app/domains'
@@ -883,9 +940,12 @@ export interface FileRouteTypes {
     | '/compare/$slug'
     | '/docs/$slug'
     | '/download/mac'
+    | '/frameworks/$slug'
     | '/_app/'
     | '/compare/'
     | '/docs/'
+    | '/frameworks/'
+    | '/_app/account/demo'
     | '/_app/observability/cache'
     | '/_app/observability/external-apis'
     | '/_app/observability/functions'
@@ -946,13 +1006,17 @@ export interface RootRouteChildren {
   InstallRoute: typeof InstallRoute
   InstallDotps1Route: typeof InstallDotps1Route
   ProtectionRoute: typeof ProtectionRoute
+  RobotsDottxtRoute: typeof RobotsDottxtRoute
   SignInRoute: typeof SignInRoute
+  SitemapDotxmlRoute: typeof SitemapDotxmlRoute
   CliLoginRoute: typeof CliLoginRoute
   CompareSlugRoute: typeof CompareSlugRoute
   DocsSlugRoute: typeof DocsSlugRoute
   DownloadMacRoute: typeof DownloadMacRoute
+  FrameworksSlugRoute: typeof FrameworksSlugRoute
   CompareIndexRoute: typeof CompareIndexRoute
   DocsIndexRoute: typeof DocsIndexRoute
+  FrameworksIndexRoute: typeof FrameworksIndexRoute
   ApiGithubWebhookRoute: typeof ApiGithubWebhookRoute
   ApiIconProjectRoute: typeof ApiIconProjectRoute
   ApiV1SplatRoute: typeof ApiV1SplatRoute
@@ -991,11 +1055,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ProtectionRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/robots.txt': {
+      id: '/robots.txt'
+      path: '/robots.txt'
+      fullPath: '/robots.txt'
+      preLoaderRoute: typeof RobotsDottxtRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/sign-in': {
       id: '/sign-in'
       path: '/sign-in'
       fullPath: '/sign-in'
       preLoaderRoute: typeof SignInRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/sitemap.xml': {
+      id: '/sitemap.xml'
+      path: '/sitemap.xml'
+      fullPath: '/sitemap.xml'
+      preLoaderRoute: typeof SitemapDotxmlRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_app/': {
@@ -1117,11 +1195,32 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DownloadMacRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/frameworks/': {
+      id: '/frameworks/'
+      path: '/frameworks'
+      fullPath: '/frameworks/'
+      preLoaderRoute: typeof FrameworksIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/frameworks/$slug': {
+      id: '/frameworks/$slug'
+      path: '/frameworks/$slug'
+      fullPath: '/frameworks/$slug'
+      preLoaderRoute: typeof FrameworksSlugRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/_app/account/': {
       id: '/_app/account/'
       path: '/'
       fullPath: '/account/'
       preLoaderRoute: typeof AppAccountIndexRouteImport
+      parentRoute: typeof AppAccountRoute
+    }
+    '/_app/account/demo': {
+      id: '/_app/account/demo'
+      path: '/demo'
+      fullPath: '/account/demo'
+      preLoaderRoute: typeof AppAccountDemoRouteImport
       parentRoute: typeof AppAccountRoute
     }
     '/_app/observability/': {
@@ -1492,12 +1591,14 @@ declare module '@tanstack/react-router' {
 }
 
 interface AppAccountRouteChildren {
+  AppAccountDemoRoute: typeof AppAccountDemoRoute
   AppAccountIndexRoute: typeof AppAccountIndexRoute
   AppAccountNotificationsVerifyRoute: typeof AppAccountNotificationsVerifyRoute
   AppAccountNotificationsIndexRoute: typeof AppAccountNotificationsIndexRoute
 }
 
 const AppAccountRouteChildren: AppAccountRouteChildren = {
+  AppAccountDemoRoute: AppAccountDemoRoute,
   AppAccountIndexRoute: AppAccountIndexRoute,
   AppAccountNotificationsVerifyRoute: AppAccountNotificationsVerifyRoute,
   AppAccountNotificationsIndexRoute: AppAccountNotificationsIndexRoute,
@@ -1708,13 +1809,17 @@ const rootRouteChildren: RootRouteChildren = {
   InstallRoute: InstallRoute,
   InstallDotps1Route: InstallDotps1Route,
   ProtectionRoute: ProtectionRoute,
+  RobotsDottxtRoute: RobotsDottxtRoute,
   SignInRoute: SignInRoute,
+  SitemapDotxmlRoute: SitemapDotxmlRoute,
   CliLoginRoute: CliLoginRoute,
   CompareSlugRoute: CompareSlugRoute,
   DocsSlugRoute: DocsSlugRoute,
   DownloadMacRoute: DownloadMacRoute,
+  FrameworksSlugRoute: FrameworksSlugRoute,
   CompareIndexRoute: CompareIndexRoute,
   DocsIndexRoute: DocsIndexRoute,
+  FrameworksIndexRoute: FrameworksIndexRoute,
   ApiGithubWebhookRoute: ApiGithubWebhookRoute,
   ApiIconProjectRoute: ApiIconProjectRoute,
   ApiV1SplatRoute: ApiV1SplatRoute,

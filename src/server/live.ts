@@ -5,10 +5,11 @@
  */
 
 import { roster } from './people.ts'
-import type { Deployment, Framework, GitRepos, LineFilters, LogFilters, ProjectRef, ProjectSummary, Range, RegionStatus, RequestLog, ScheduleList, ScheduleRun, SourceFile, SourceListing, Usage } from '../lib/data/types.ts'
+import type { Deployment, Framework, GitRepos, LineFilters, LogFilters, ProjectRef, ProjectSummary, Range, RegionStatus, RequestLog, ScheduleList, ScheduleRun, SourceFile, SourceListing, Usage, UsageQuery } from '../lib/data/types.ts'
 import { OWN_PROJECT } from './own.ts'
 import type { RunsQuery } from '../lib/schedules.ts'
 import { monthCost } from '../lib/allowances.ts'
+import { filterUsage } from '../lib/usage.ts'
 import { frameworkOf } from '../lib/frameworks.ts'
 import { favicon } from './icon.ts'
 import { HOME_REGION, behind, cached, cachedBy } from './aws.ts'
@@ -40,6 +41,15 @@ export const sample = false
  */
 const summaries = cached(10_000, () => m.summaries24h(Date.now()), 5 * 60_000)
 const usageCached = cached(60_000, () => m.usage(Date.now()), 10 * 60_000)
+/** Past months and custom/rolling windows cached per period so switching months or filtering projects never re-queries ClickHouse or AWS. */
+const usagePeriodCached = cachedBy(
+  10 * 60_000,
+  (key: string) => {
+    const [period, from, to] = key.split('|')
+    return m.usage(Date.now(), { period: period || undefined, from: from || undefined, to: to || undefined })
+  },
+  60 * 60_000,
+)
 const obsCached = cachedBy(
   15_000,
   (key: string) => {
@@ -295,8 +305,9 @@ export async function keepWarmState(project: string, _now: number) {
   return st.keepWarmState(project)
 }
 
-export async function usage(_now: number) {
-  return usageCached()
+export async function usage(_now: number, query?: UsageQuery) {
+  const base = !query?.period ? await usageCached() : await usagePeriodCached(`${query.period}|${query.from ?? ''}|${query.to ?? ''}`)
+  return query?.env || query?.projects?.length ? filterUsage(base, query.env, query.projects) : base
 }
 
 export async function infrastructure(_now: number) {

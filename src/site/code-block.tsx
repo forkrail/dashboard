@@ -1,11 +1,14 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Check, Copy, Terminal } from 'lucide-react'
 import { cn } from '#/lib/utils'
+import type { CodeLanguage } from '#/site/data/doc-pages/types'
 import type { InstallKind } from '#/site/platform'
+
+export type { CodeLanguage }
 
 export type CodeTab = {
   label: string
-  language?: 'bash' | 'json' | 'ts' | 'http' | 'text'
+  language?: CodeLanguage
   code: string
   /** An install command's tab: opens first on the computers it's for (site/platform.ts). */
   install?: InstallKind
@@ -27,7 +30,7 @@ function highlightLine(line: string, language: string): ReactNode {
           </span>
         )
       }
-      if (!seenCmd && (tok === 'forkrail' || tok === 'curl' || tok === 'irm' || tok === 'cargo' || tok === 'npm' || tok === 'deploy/aws/stack.sh')) {
+      if (!seenCmd && (tok === 'forkrail' || tok === 'curl' || tok === 'irm' || tok === 'cargo' || tok === 'npm' || tok === 'npx' || tok === 'pnpm' || tok === 'uv' || tok === 'pip' || tok === 'go' || tok === 'python' || tok === 'deploy/aws/stack.sh')) {
         seenCmd = true
         return (
           <span key={i} className="font-semibold text-signal-ink">
@@ -161,6 +164,81 @@ function highlightLine(line: string, language: string): ReactNode {
     return parts.length ? parts : line
   }
 
+  if (language === 'python') {
+    if (line.trimStart().startsWith('#')) {
+      return <span className="text-syn-punct italic">{line}</span>
+    }
+    const regex = /('(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*")|(\b(?:from|import|def|async|await|return|class|if|else|elif|in|for|with|as|True|False|None)\b)|(@[\w.]+)|(\b\d+\b)/g
+    const parts: ReactNode[] = []
+    let last = 0
+    let match: RegExpExecArray | null
+    let k = 0
+    while ((match = regex.exec(line)) !== null) {
+      if (match.index > last) parts.push(<span key={k++}>{line.slice(last, match.index)}</span>)
+      if (match[1]) {
+        parts.push(<span key={k++} className="text-syn-string">{match[1]}</span>)
+      } else if (match[2]) {
+        parts.push(<span key={k++} className="text-syn-atom">{match[2]}</span>)
+      } else if (match[3]) {
+        parts.push(<span key={k++} className="text-syn-key">{match[3]}</span>)
+      } else if (match[4]) {
+        parts.push(<span key={k++} className="text-syn-number">{match[4]}</span>)
+      }
+      last = match.index + match[0].length
+    }
+    if (last < line.length) parts.push(<span key={k++}>{line.slice(last)}</span>)
+    return parts.length ? parts : line
+  }
+
+  if (language === 'go' || language === 'rust') {
+    if (line.trimStart().startsWith('//')) {
+      return <span className="text-syn-punct italic">{line}</span>
+    }
+    const kw =
+      language === 'go'
+        ? '\\b(?:package|import|func|return|var|const|type|struct|if|else|defer|go|true|false|nil)\\b'
+        : '\\b(?:use|fn|pub|async|await|let|mut|struct|impl|return|mod|if|else|true|false|Ok|Err|Some|None)\\b'
+    const regex = new RegExp(`("(?:\\\\.|[^"\\\\])*")|(${kw})|(\\b\\d+\\b)`, 'g')
+    const parts: ReactNode[] = []
+    let last = 0
+    let match: RegExpExecArray | null
+    let k = 0
+    while ((match = regex.exec(line)) !== null) {
+      if (match.index > last) parts.push(<span key={k++}>{line.slice(last, match.index)}</span>)
+      if (match[1]) {
+        parts.push(<span key={k++} className="text-syn-string">{match[1]}</span>)
+      } else if (match[2]) {
+        parts.push(<span key={k++} className="text-syn-atom">{match[2]}</span>)
+      } else if (match[3]) {
+        parts.push(<span key={k++} className="text-syn-number">{match[3]}</span>)
+      }
+      last = match.index + match[0].length
+    }
+    if (last < line.length) parts.push(<span key={k++}>{line.slice(last)}</span>)
+    return parts.length ? parts : line
+  }
+
+  if (language === 'toml') {
+    const trimmed = line.trimStart()
+    if (trimmed.startsWith('#')) {
+      return <span className="text-syn-punct italic">{line}</span>
+    }
+    if (trimmed.startsWith('[')) {
+      return <span className="font-semibold text-signal-ink">{line}</span>
+    }
+    const eq = line.indexOf('=')
+    if (eq > 0) {
+      return (
+        <>
+          <span className="text-syn-key">{line.slice(0, eq)}</span>
+          <span className="text-syn-punct">=</span>
+          <span className="text-syn-string">{line.slice(eq + 1)}</span>
+        </>
+      )
+    }
+    return line
+  }
+
   return line
 }
 
@@ -172,7 +250,7 @@ export function CodeBlock({
   className,
 }: {
   code?: string
-  language?: 'bash' | 'json' | 'ts' | 'http' | 'text'
+  language?: CodeLanguage
   title?: string
   tabs?: CodeTab[]
   className?: string

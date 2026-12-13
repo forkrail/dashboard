@@ -22,14 +22,22 @@ export function isPublicHost(host: string): boolean {
   return publicHosts.includes(host.toLowerCase())
 }
 
-/** The site's own pages; `/` is the landing page on the site's host only (routes/_app.tsx). `/install` and `/install.ps1` are the CLI's installers (routes/install.ts, routes/install[.]ps1.ts), `/download/mac` the Mac app (routes/download.mac.ts). */
+/** The site's own pages; `/` is the landing page on the site's host only (routes/_app.tsx). `/install` and `/install.ps1` are the CLI's installers (routes/install.ts, routes/install[.]ps1.ts), `/download/mac` the Mac app (routes/download.mac.ts), `/sitemap.xml`, `/robots.txt`, `/llms.txt`, `/llms-full.txt`, and `/ai.txt` for search engines and AI agents. */
 export function sitePage(pathname: string): boolean {
   return (
+    pathname === '/sitemap.xml' ||
+    pathname === '/robots.txt' ||
+    pathname === '/llms.txt' ||
+    pathname === '/.well-known/llms.txt' ||
+    pathname === '/llms-full.txt' ||
+    pathname === '/ai.txt' ||
     pathname === '/install' ||
     pathname === '/install.ps1' ||
     pathname === '/download/mac' ||
     pathname === '/docs' ||
     pathname.startsWith('/docs/') ||
+    pathname === '/frameworks' ||
+    pathname.startsWith('/frameworks/') ||
     pathname === '/compare' ||
     pathname.startsWith('/compare/')
   )

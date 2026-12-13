@@ -22,7 +22,7 @@ const QUESTIONS = [
   },
   {
     q: 'What does running forkrail itself cost?',
-    a: 'The software is free. The parts that are always on (the routers, the database and the logs) start at roughly $130 a month on AWS, depending on how many regions you run. Everything else is usage at AWS prices.',
+    a: 'The software is free. The parts that are always on (the router, the logs database and the encryption keys) cost about $1.80 a day on AWS, around $55 a month, for an install in one region. Everything else is usage at AWS prices.',
   },
   {
     q: 'Can my team sign in with something other than GitHub?',

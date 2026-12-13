@@ -5,7 +5,8 @@ import { useQuery } from '@tanstack/react-query'
 import { NotFoundPage } from '#/components/common'
 import { idOfTitle } from '#/components/project-name'
 import { ProjectPausedNotice } from '#/components/spend'
-import { q } from '#/lib/api'
+import { fetchDemoAddress, q } from '#/lib/api'
+import { readView } from '#/lib/view-mode'
 import { rememberProject } from '#/lib/recent'
 
 /** The same page of project `id`: the address with its project's part swapped, search and hash kept. */
@@ -41,6 +42,12 @@ export const Route = createFileRoute('/_app/projects/$project')({
     ])
     const now = idOfTitle(fresh, params.project)
     if (!known(names) && now) throw redirect({ href: underId(location, now), replace: true })
+    // A demo name in the address after demo values were turned off (Back, a link copied during a
+    // demo): the same page under the real name (server/demo.ts).
+    if (!known(names) && readView().mode !== 'demo') {
+      const real = await fetchDemoAddress({ data: { path: location.href, to: 'real' } }).then((r) => r.path, () => null)
+      if (real && real !== location.href) throw redirect({ href: real, replace: true })
+    }
     return { missing: !known(names), title: fresh[params.project] }
   },
   head: ({ params, loaderData }) => ({ meta: [{ title: `${loaderData?.title ?? params.project} – forkrail` }] }),
@@ -65,6 +72,21 @@ function ProjectLayout() {
   useEffect(() => {
     if (renamed) void navigate({ href: underId(router.state.location, renamed), replace: true })
   }, [renamed, navigate, router])
+  // A page the server drew under a demo name, with demo values off: the same page under the real one.
+  useEffect(() => {
+    if (!hydrated || data !== null || renamed || readView().mode === 'demo') return
+    const href = router.state.location.href
+    let live = true
+    fetchDemoAddress({ data: { path: href, to: 'real' } }).then(
+      ({ path }) => {
+        if (live && path !== href) void navigate({ href: path, replace: true })
+      },
+      () => {},
+    )
+    return () => {
+      live = false
+    }
+  }, [hydrated, data, renamed, navigate, router])
   useEffect(() => {
     if (exists && data) rememberProject(project)
   }, [project, exists, data])

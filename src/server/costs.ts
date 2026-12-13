@@ -19,7 +19,7 @@ import { KMSClient, ListAliasesCommand } from '@aws-sdk/client-kms'
 import { GetFunctionConfigurationCommand, LambdaClient } from '@aws-sdk/client-lambda'
 import { GetHealthCheckCommand, Route53Client } from '@aws-sdk/client-route-53'
 
-import { HOME_REGION, cached, client } from './aws.ts'
+import { HOME_REGION, cachedBy, client } from './aws.ts'
 import { accelerator, machines, regions } from './fleet.ts'
 import { storeConfig } from './state-table.ts'
 import { table as webTable } from './web-table.ts'
@@ -143,8 +143,7 @@ export type FixedPart = {
   free?: { key: 'machines' | 'alarms' | 'metrics' | 'health-checks'; perMonth: number; price: number }
 }
 
-/** Everything that costs the same whatever the traffic, one line each. */
-export async function fixedParts(daysInMonth: number): Promise<FixedPart[]> {
+async function loadFixedParts(daysInMonth: number): Promise<FixedPart[]> {
   const [fleet, acc] = await Promise.all([machines(), accelerator().catch(() => null)])
   const hours = daysInMonth * 24
   const parts: FixedPart[] = []
@@ -171,6 +170,13 @@ export async function fixedParts(daysInMonth: number): Promise<FixedPart[]> {
   return [...parts, ...(await upkeepParts().catch(() => []))]
 }
 
+const fixedCached = cachedBy(10 * 60_000, (daysInMonth: string) => loadFixedParts(Number(daysInMonth)), 60 * 60_000)
+
+/** Everything that costs the same whatever the traffic, one line each. */
+export function fixedParts(daysInMonth: number): Promise<FixedPart[]> {
+  return fixedCached(String(daysInMonth))
+}
+
 /* ── what the network counted ────────────────────────────────── */
 
 export type NetworkHour = {
@@ -190,8 +196,8 @@ export type NetworkTraffic = {
   edges: { edge: string; name: string; bytes: number; usd: number; perGb: number }[]
 }
 
-async function edgeSums(id: string, metric: 'ProcessedBytesOut' | 'ProcessedBytesIn', edge: string, from: number, to: number) {
-  // The accelerator's metrics are in us-west-2, wherever its routers are. An hour a point: a month is under the 1,440 a call allows.
+async function edgeSums(id: string, metric: 'ProcessedBytesOut' | 'ProcessedBytesIn', edge: string, from: number, to: number, period = 3600) {
+  // The accelerator's metrics are in us-west-2, wherever its routers are.
   const res = await client(CloudWatchClient, 'us-west-2').send(
     new GetMetricStatisticsCommand({
       Namespace: 'AWS/GlobalAccelerator',
@@ -202,7 +208,7 @@ async function edgeSums(id: string, metric: 'ProcessedBytesOut' | 'ProcessedByte
       ],
       StartTime: new Date(from),
       EndTime: new Date(to),
-      Period: 3600,
+      Period: period,
       Statistics: ['Sum'],
     }),
   )
@@ -215,13 +221,16 @@ async function edgeSums(id: string, metric: 'ProcessedBytesOut' | 'ProcessedByte
  * back to the request logs). The price row is the home region's: CloudWatch
  * doesn't split a destination's bytes by which region's routers sent them.
  */
-async function loadNetwork(from: number): Promise<NetworkTraffic | null> {
+async function loadNetwork(from: number, until?: number): Promise<NetworkTraffic | null> {
   const acc = await accelerator()
   if (!acc?.id) return null
   const prices = NETWORK_GB[networkSource(HOME_REGION)]
-  const to = Math.ceil(Date.now() / HOUR) * HOUR
+  const nowCeil = Math.ceil(Date.now() / HOUR) * HOUR
+  const to = until ? Math.min(Math.ceil(until / HOUR) * HOUR, nowCeil) : nowCeil
+  // CloudWatch GetMetricStatistics allows at most 1,440 datapoints per call: step up to daily buckets for spans > 55 days.
+  const period = to - from > 55 * 24 * HOUR ? 86_400 : 3600
   const edges = Object.keys(prices)
-  const sums = await Promise.all(edges.flatMap((e) => [edgeSums(acc.id, 'ProcessedBytesOut', e, from, to), edgeSums(acc.id, 'ProcessedBytesIn', e, from, to)]))
+  const sums = await Promise.all(edges.flatMap((e) => [edgeSums(acc.id, 'ProcessedBytesOut', e, from, to, period), edgeSums(acc.id, 'ProcessedBytesIn', e, from, to, period)]))
   const hours = new Map<number, NetworkHour>()
   const totals = edges.map((edge) => ({ edge, name: EDGE_NAME[edge] ?? edge, bytes: 0, usd: 0, perGb: prices[edge] }))
   edges.forEach((edge, k) => {
@@ -248,11 +257,18 @@ async function loadNetwork(from: number): Promise<NetworkTraffic | null> {
   }
 }
 
-// The counts trail by a few minutes and a refresh is 18 calls: ten minutes old is fresh enough for a bill.
-let month = { from: 0, get: cached(10 * 60_000, () => loadNetwork(0), 60 * 60_000) }
-export function networkTraffic(from: number) {
-  if (month.from !== from) month = { from, get: cached(10 * 60_000, () => loadNetwork(from), 60 * 60_000) }
-  return month.get()
+// The counts trail by a few minutes and a refresh is 18 calls: cache per (from, to) window so switching months never thrashes.
+const networkCached = cachedBy(
+  10 * 60_000,
+  (key: string) => {
+    const [from, to] = key.split('|').map(Number)
+    return loadNetwork(from, to || undefined)
+  },
+  60 * 60_000,
+)
+export function networkTraffic(from: number, to?: number) {
+  const endKey = to && to < Date.now() - HOUR ? Math.ceil(to / HOUR) * HOUR : 0
+  return networkCached(`${from}|${endKey}`)
 }
 
 /* ── builds and the dashboard's actions ──────────────────────── */
@@ -277,14 +293,16 @@ export type OwnFunction = {
   days: Map<number, { seconds: number; runs: number; usd: number }>
 }
 
-async function daily(fn: string, metric: 'Duration' | 'Invocations', from: number) {
+async function daily(fn: string, metric: 'Duration' | 'Invocations', from: number, until?: number) {
+  const nowCeil = Math.ceil(Date.now() / HOUR) * HOUR
+  const end = until ? Math.min(Math.ceil(until / HOUR) * HOUR, nowCeil) : nowCeil
   const res = await client(CloudWatchClient, HOME_REGION).send(
     new GetMetricStatisticsCommand({
       Namespace: 'AWS/Lambda',
       MetricName: metric,
       Dimensions: [{ Name: 'FunctionName', Value: fn }],
       StartTime: new Date(from),
-      EndTime: new Date(Math.ceil(Date.now() / HOUR) * HOUR),
+      EndTime: new Date(end),
       Period: 86_400,
       Statistics: ['Sum'],
     }),
@@ -292,14 +310,14 @@ async function daily(fn: string, metric: 'Duration' | 'Invocations', from: numbe
   return new Map((res.Datapoints ?? []).map((d) => [d.Timestamp?.getTime() ?? 0, d.Sum ?? 0]))
 }
 
-async function loadOwnFunctions(from: number): Promise<OwnFunction[]> {
+async function loadOwnFunctions(from: number, until?: number): Promise<OwnFunction[]> {
   const lc = client(LambdaClient, HOME_REGION)
   return Promise.all(
     OWN_FUNCTIONS.map(async ([name, label, detail]) => {
       const [conf, ms, runs] = await Promise.all([
         lc.send(new GetFunctionConfigurationCommand({ FunctionName: name })).catch(() => null),
-        daily(name, 'Duration', from),
-        daily(name, 'Invocations', from),
+        daily(name, 'Duration', from, until),
+        daily(name, 'Invocations', from, until),
       ])
       const memoryGb = (conf?.MemorySize ?? 1024) / 1024
       const scratchGb = Math.max(0, (conf?.EphemeralStorage?.Size ?? 512) - 512) / 1024
@@ -314,10 +332,17 @@ async function loadOwnFunctions(from: number): Promise<OwnFunction[]> {
   ).then((all) => all.filter((f) => !f.missing).map(({ missing: _, ...f }) => f))
 }
 
-let own = { from: 0, get: cached(10 * 60_000, () => loadOwnFunctions(0), 60 * 60_000) }
-export function ownFunctions(from: number) {
-  if (own.from !== from) own = { from, get: cached(10 * 60_000, () => loadOwnFunctions(from), 60 * 60_000) }
-  return own.get()
+const ownCached = cachedBy(
+  10 * 60_000,
+  (key: string) => {
+    const [from, to] = key.split('|').map(Number)
+    return loadOwnFunctions(from, to || undefined)
+  },
+  60 * 60_000,
+)
+export function ownFunctions(from: number, to?: number) {
+  const endKey = to && to < Date.now() - HOUR ? Math.ceil(to / HOUR) * HOUR : 0
+  return ownCached(`${from}|${endKey}`)
 }
 
 /* ── the state table ─────────────────────────────────────────── */
@@ -340,7 +365,7 @@ export type DatabaseUse = {
 }
 
 /** One table's use. */
-async function loadTable(table: string, from: number): Promise<DatabaseUse | null> {
+async function loadTable(table: string, from: number, until?: number): Promise<DatabaseUse | null> {
   const described = await client(DynamoDBClient, HOME_REGION)
     .send(new DescribeTableCommand({ TableName: table }))
     .catch((e) => {
@@ -352,6 +377,8 @@ async function loadTable(table: string, from: number): Promise<DatabaseUse | nul
   if (!t) return null
   const indexes = (t.GlobalSecondaryIndexes ?? []).map((i) => i.IndexName ?? '').filter(Boolean)
   const cw = client(CloudWatchClient, HOME_REGION)
+  const nowCeil = Math.ceil(Date.now() / HOUR) * HOUR
+  const end = until ? Math.min(Math.ceil(until / HOUR) * HOUR, nowCeil) : nowCeil
   const perDay = async (metric: string, index?: string) => {
     const res = await cw.send(
       new GetMetricStatisticsCommand({
@@ -359,7 +386,7 @@ async function loadTable(table: string, from: number): Promise<DatabaseUse | nul
         MetricName: metric,
         Dimensions: [{ Name: 'TableName', Value: table }, ...(index ? [{ Name: 'GlobalSecondaryIndexName', Value: index }] : [])],
         StartTime: new Date(from),
-        EndTime: new Date(Math.ceil(Date.now() / HOUR) * HOUR),
+        EndTime: new Date(end),
         Period: 86_400,
         Statistics: ['Sum'],
       }),
@@ -390,14 +417,14 @@ async function loadTable(table: string, from: number): Promise<DatabaseUse | nul
 }
 
 /** The state table's use and the dashboard's own (people, sessions, tokens: `web-table.ts`), added up. */
-async function loadDatabase(from: number): Promise<DatabaseUse | null> {
+async function loadDatabase(from: number, until?: number): Promise<DatabaseUse | null> {
   const names = [(await storeConfig()).table]
   try {
     names.push(webTable())
   } catch {
     // A dev server still set up for the dashboard's Postgres: its use isn't this install's to show.
   }
-  const found = (await Promise.all(names.map((t) => loadTable(t, from)))).filter((t): t is DatabaseUse => !!t)
+  const found = (await Promise.all(names.map((t) => loadTable(t, from, until)))).filter((t): t is DatabaseUse => !!t)
   if (!found.length) return null
   const days = new Map<number, { reads: number; writes: number }>()
   for (const t of found) {
@@ -415,11 +442,18 @@ async function loadDatabase(from: number): Promise<DatabaseUse | null> {
   }
 }
 
-let database = { from: 0, get: cached(10 * 60_000, () => loadDatabase(0), 60 * 60_000) }
-/** The tables' reads, writes and size this month; null when the install has none. */
-export function databaseUse(from: number) {
-  if (database.from !== from) database = { from, get: cached(10 * 60_000, () => loadDatabase(from), 60 * 60_000) }
-  return database.get()
+const databaseCached = cachedBy(
+  10 * 60_000,
+  (key: string) => {
+    const [from, to] = key.split('|').map(Number)
+    return loadDatabase(from, to || undefined)
+  },
+  60 * 60_000,
+)
+/** The tables' reads, writes and size for a period; null when the install has none. */
+export function databaseUse(from: number, to?: number) {
+  const endKey = to && to < Date.now() - HOUR ? Math.ceil(to / HOUR) * HOUR : 0
+  return databaseCached(`${from}|${endKey}`)
 }
 
 /* ── keys and monitoring ─────────────────────────────────────── */
