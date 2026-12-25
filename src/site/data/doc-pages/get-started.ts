@@ -50,7 +50,7 @@ export const GET_STARTED_PAGES: DocPage[] = [
               ['[Git deploys](/docs/deploy-from-github)', 'Every push builds. Branches get preview URLs, the production branch goes live, pull requests get a status comment.'],
               ['[CLI deploys](/docs/deploy)', '`forkrail deploy` uploads a folder and builds it in your account. `--prod` ships it.'],
               ['[Instant rollback](/docs/deployments-and-rollbacks)', 'Every deployment keeps its own URL and Lambda version. Rolling back moves production in about five seconds, with no rebuild.'],
-              ['[Frameworks](/docs/frameworks)', 'SvelteKit, Astro, Nuxt, TanStack Start, React Router, Remix, static sites, and Next.js (beta).'],
+              ['[Frameworks](/docs/frameworks)', 'SvelteKit, Astro, Nuxt, TanStack Start, React Router, Remix, static sites, and Next.js.'],
               ['[APIs](/docs/languages)', 'Python (FastAPI, Flask, Django), Node.js (Express, Hono, Fastify, NestJS), Go and Rust.'],
               ['[Concurrent compute](/docs/concurrent-compute)', 'Many requests share one warm worker, so I/O-bound APIs pay for one environment instead of ten.'],
               ['[Domains](/docs/domains)', 'Custom domains, apex and wildcard domains, automatic Let’s Encrypt certificates, redirects and branch domains.'],
@@ -409,6 +409,29 @@ export const GET_STARTED_PAGES: DocPage[] = [
         ],
       },
       {
+        id: 'upgrade',
+        title: 'Upgrade',
+        blocks: [
+          {
+            type: 'p',
+            text: 'An install moves to a newer release in about 20 minutes while its apps keep serving. In the dashboard, **Settings → Updates** shows the release you run and the newest one out. It looks once a day and emails the alert address when there’s a new one. An owner presses **Upgrade**, and **Go back** returns to the release before.',
+          },
+          {
+            type: 'p',
+            text: 'From a terminal, with the newest CLI:',
+          },
+          {
+            type: 'code',
+            language: 'bash',
+            code: 'curl -fsSL https://forkrail.com/install | sh   # the newest CLI\nforkrail upgrade --check   # what would change, and what it costs a month\nforkrail upgrade           # upgrade to this CLI’s release\nforkrail upgrade --back    # go back to the release before',
+          },
+          {
+            type: 'p',
+            text: 'An install from 0.1.6 or before upgrades from a terminal the first time; that upgrade adds the upgrader the dashboard’s button uses. The router is swapped behind a health check and the dashboard goes last, so a step that fails leaves the release before serving, and running the upgrade again carries on where it stopped. The dashboard only takes releases signed with forkrail’s release key. Update the CLI on every computer that deploys to an upgraded install.',
+          },
+        ],
+      },
+      {
         id: 'uninstall',
         title: 'Uninstall',
         blocks: [
@@ -740,7 +763,6 @@ export const GET_STARTED_PAGES: DocPage[] = [
               '`*.vercel.app` URLs in code or settings: OAuth redirect URIs, CORS lists, `NEXTAUTH_URL`.',
               'Integration variables Vercel added for you (`KV_REST_API_*`, `POSTGRES_URL*`, `EDGE_CONFIG`, `UPSTASH_*`, `DATABASE_URL`): bring them along.',
               'Compression works as on Vercel: the router compresses text answers (Brotli or gzip) for clients that ask, and leaves alone any your app already compressed or marked `content-encoding: identity`.',
-              'Next.js is in beta on forkrail. Read [Frameworks](/docs/frameworks#nextjs) before moving a Next.js site.',
             ],
           },
         ],
@@ -808,7 +830,6 @@ export const GET_STARTED_PAGES: DocPage[] = [
               '**WebSockets.** Functions don’t accept WebSocket connections.',
               '**Edge regions.** The router runs in your install’s region, not at points of presence around the world. More router regions are coming to the installer.',
               '**Sign-in other than GitHub** for the dashboard.',
-              '**Next.js** is in beta: it builds, deploys and shares one cache across workers, but isn’t recommended for critical production yet.',
               '**Cache tag invalidation** of optimized images by source image.',
               '**Functions over 250 MB** unzipped (Lambda’s limit; container images aren’t supported yet).',
               '**Vercel services that use OIDC** (AI Gateway without a key, Blob without a token, Queues, Sandbox without a token). See [Moving from Vercel](/docs/moving-from-vercel#vercel-only-services).',

@@ -43,6 +43,9 @@ const CACHE_MEMBERS = "Your role is developer: it deploys previews. Purging the 
 const RETENTION_MEMBERS = "Your role is developer: it deploys previews. How long deployments are kept is a member's to change."
 export const SPEND_OWNERS = "What the install may spend, and pausing or resuming projects for it, is an owner's to change."
 
+/** Upgrading forkrail, going back and checking for a newer release (the control function's words). */
+export const UPGRADE_OWNERS = "Upgrading forkrail, or going back, is an owner's to do."
+
 /**
  * Why a developer may not ask for `request`, or null if they may. `targetOf`
  * says whether a deployment is production's or a preview (null if there's no
@@ -102,6 +105,9 @@ export async function developerRefusal(request: ControlRequest, targetOf: (id: s
     case 'spend':
       // Anyone may look; budgets, pauses and resumes are an owner's (the control function checks too).
       return request.op === 'get' ? null : SPEND_OWNERS
+    case 'upgrade':
+      // Which release of forkrail runs is an owner's (the control function checks too).
+      return UPGRADE_OWNERS
     case 'retention':
       // Anyone may look and see a dry run; a deleted preview back is a developer's, as deleting one is.
       if (looksOnly(request)) return null

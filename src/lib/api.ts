@@ -50,6 +50,7 @@ import type { RedirectsPage, RoutingSet, RoutingVersions, RulesList } from './ro
 import { type InstallRetention, type ProjectRetention, type RetentionOp, checkRetentionOp, installWide, looksOnly } from './retention'
 import { CACHE_LOOKS, KEEP_WARM, type CacheOp, type CachePurge, type KeepWarmSetting, checkCacheOp } from './next'
 import { SPEND_LOOKS, type SpendOp, type SpendView, checkSpendOp } from './spend'
+import { type UpgradeOp, checkUpgradeOp } from './updates'
 import { WEB_RANGE_DEFAULT, type WebEnv, type WebFilters, type WebRange, isWebEnv, isWebRange, webFilters } from './web-analytics'
 
 const SAMPLE = process.env.FORKRAIL_DATA === 'sample'
@@ -809,6 +810,39 @@ export const spendOp = createServerFn({ method: 'POST' })
     return (await src.spendOp(data, viewer.login, viewer.role)) as ControlResult<Json>
   })
 
+/* ── updates ─────────────────────────────────────────────────── */
+
+/**
+ * Which release of forkrail the install runs, the newest one out, and an
+ * upgrade or a going back as it goes (server/updates.ts). Anyone signed in may
+ * look; what the upgrader said, and why it stopped, are only an owner's.
+ */
+export const fetchUpdates = createServerFn({ method: 'GET' }).handler(async () => {
+  const src = await source()
+  const viewer = await asker()
+  return src.updates(Date.now(), viewer.role === 'owner')
+})
+
+/**
+ * Upgrade, go back, try a stopped upgrade again, or look for a newer release:
+ * an owner's, checked against the team as it is now, and again by the control
+ * function. It answers once the upgrader has it; the run shows in `fetchUpdates`.
+ */
+export const upgradeOp = createServerFn({ method: 'POST' })
+  .validator((d: UpgradeOp) => checkUpgradeOp(d))
+  .handler(async ({ data }) => {
+    await (await import('../server/auth.ts')).needNow('owner')
+    const src = await source('owner')
+    const viewer = await asker()
+    return (await src.upgradeOp(data, viewer.login, viewer.role)) as ControlResult<Json>
+  })
+
+/** Ask `upgradeOp`, or have its refusal as an error. */
+export async function askUpgrade(request: UpgradeOp): Promise<void> {
+  const r = await upgradeOp({ data: request })
+  if (!r.ok) throw new Error(r.error)
+}
+
 /** Ask `spendOp` and have the settings after it, or its refusal as an error. */
 export async function askSpend(request: SpendOp): Promise<SpendView> {
   const r = await spendOp({ data: request })
@@ -1512,6 +1546,7 @@ export const q = {
     queryOptions({ queryKey: ['domain-plan', project, domain], queryFn: () => fetchDomainPlan({ data: { domain, project } }), staleTime: 30_000 }),
   env: (project?: string) => queryOptions({ queryKey: ['env', project ?? '*'], queryFn: () => fetchEnv({ data: { project } }) }),
   teamSettings: () => queryOptions({ queryKey: ['team-settings'], queryFn: () => fetchTeamSettings() }),
+  updates: () => queryOptions({ queryKey: ['updates'], queryFn: () => fetchUpdates() }),
   account: () => queryOptions({ queryKey: ['account'], queryFn: () => fetchAccount() }),
   demoNames: () => queryOptions({ queryKey: ['demo-names'], queryFn: () => fetchDemoNames() }),
   cliLogin: (code: string) => queryOptions({ queryKey: ['cli-login', code], queryFn: () => fetchCliLogin({ data: { code } }), staleTime: 0, retry: false }),

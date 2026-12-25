@@ -15,6 +15,7 @@ import { HOME_REGION, credentials } from './aws.ts'
 import type { ProtectionOp } from './protection.ts'
 import type { RetentionOp } from '../lib/retention.ts'
 import type { SpendOp } from '../lib/spend.ts'
+import type { UpgradeOp } from '../lib/updates.ts'
 import type { Role } from './accounts.ts'
 
 const FUNCTION = process.env.FORKRAIL_CONTROL_FUNCTION ?? 'forkrail-control'
@@ -117,6 +118,8 @@ export type ControlRequest =
   | ({ action: 'cache' } & CacheOp)
   /** Spend protection: the install's budget, projects' own, pauses and resumes (crates/cli/src/spend.rs `SpendOp`); an owner's but `get`. */
   | ({ action: 'spend' } & SpendOp)
+  /** An upgrade, a going back, a try again or a look for a newer release, handed to the install's upgrader (crates/cli/src/install/upgrade.rs); an owner's only. Answers `{ started, op }`: what it does shows in state/upgrade.json. */
+  | ({ action: 'upgrade' } & UpgradeOp)
 
 /**
  * What may be asked of a project's deploy hooks (crates/cli/src/deploy_hooks.rs).

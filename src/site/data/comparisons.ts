@@ -110,8 +110,8 @@ export const COMPARISONS: ComparisonSummary[] = [
       {
         category: 'Frameworks and config',
         feature: 'Next.js',
-        forkrail: 'Works, in beta',
-        forkrailState: 'partial',
+        forkrail: 'Works, nothing added to next.config',
+        forkrailState: 'yes',
         competitor: 'Fully supported (they make it)',
         competitorState: 'yes',
       },

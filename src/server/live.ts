@@ -22,6 +22,8 @@ import { type RetentionOp, looksOnly } from '../lib/retention.ts'
 import type { CacheOp } from '../lib/next.ts'
 import { type SpendOp, type SpendState, withBuilds } from '../lib/spend.ts'
 import { spendMonth, spendView } from './spend.ts'
+import * as up from './updates.ts'
+import type { UpgradeOp } from '../lib/updates.ts'
 import { FIREWALL_LOOKING_OPS, developerRefusal } from './roles.ts'
 import * as m from './metrics.ts'
 import * as wa from './web-analytics.ts'
@@ -628,6 +630,24 @@ export async function spend(now: number): Promise<SpendState> {
 export async function spendOp(op: SpendOp, actor: string, role?: Role): Promise<ControlResult> {
   if (op.op === 'get') return control({ action: 'spend', ...op }, actor, 'dashboard', role)
   return act({ action: 'spend', ...op }, actor, role)
+}
+
+/* ── updates ─────────────────────────────────────────────────── */
+
+/** Which release runs, the newest out, and an upgrade as it goes (server/updates.ts). */
+export function updates(now: number, owner: boolean) {
+  return up.updates(now, owner)
+}
+
+/**
+ * Hand an upgrade, a going back, a try again or a check to the install's
+ * upgrader, through the control function (an owner's; it checks again). It
+ * answers at once: the run shows in the next read of the page.
+ */
+export async function upgradeOp(op: UpgradeOp, actor: string, role?: Role): Promise<ControlResult> {
+  const result = await control({ action: 'upgrade', ...op }, actor, 'dashboard', role)
+  up.forget()
+  return result
 }
 
 /* ── the firewall ────────────────────────────────────────────── */

@@ -22,6 +22,7 @@ import type { Icon } from './icon.ts'
 import type { RoutingTraffic } from './metrics.ts'
 import type { CacheOp, KeepWarmSetting } from '../lib/next.ts'
 import type { SpendOp, SpendState, SpendView } from '../lib/spend.ts'
+import type { UpdatesView, UpgradeOp } from '../lib/updates.ts'
 import { monthAround } from './spend.ts'
 import * as nx from './next-sample.ts'
 import * as os from './observability-sample.ts'
@@ -686,6 +687,46 @@ export async function spend(now: number): Promise<SpendState> {
     spent: { ...span, projects, hour, meters: Object.fromEntries(split.map(([m, f]) => [m, install * f])), read: true },
     names: list.map((p) => p.name).sort(),
   }
+}
+
+/** Sample updates: a newer release out, none under way. */
+export async function updates(now: number, owner: boolean): Promise<UpdatesView> {
+  return {
+    now,
+    version: '0.2.0',
+    installedAt: now - 9 * 86_400_000,
+    previous: '0.1.6',
+    latest: { version: '0.2.1', notes: ['Faster cold starts for Node functions.', 'Fixes for preview deployments of monorepos.'], monthlyUsd: 55, checkedAt: now - 3 * 3_600_000 },
+    newer: true,
+    run: {
+      id: 'sample1',
+      op: 'upgrade',
+      from: '0.1.6',
+      to: '0.2.0',
+      state: 'done',
+      by: 'octocat',
+      place: 'account',
+      startedAt: now - 9 * 86_400_000 - 21 * 60_000,
+      beatAt: now - 9 * 86_400_000,
+      finishedAt: now - 9 * 86_400_000,
+      steps: [
+        { id: 'release', title: 'Copy the new version into your account', state: 'done', secs: 74 },
+        { id: 'access', title: 'Access rules, keys and tables', state: 'done', secs: 212 },
+        { id: 'analytics', title: 'The log server', state: 'skipped' },
+        { id: 'router', title: 'The router', state: 'done', secs: 95 },
+        { id: 'services', title: 'Builds, deploys and alerts', state: 'done', secs: 188 },
+        { id: 'dashboard', title: 'Your dashboard', state: 'done', secs: 402 },
+      ],
+      ...(owner ? { lines: [] } : {}),
+    },
+    upgrader: true,
+    owner,
+  }
+}
+
+/** Sample answers: nothing to upgrade here. */
+export async function upgradeOp(_op: UpgradeOp, _actor: string, _role?: string): Promise<ControlResult> {
+  return { ok: false, error: SAMPLE }
 }
 
 /** Sample answers: the settings; a change is refused, as every change here is. */

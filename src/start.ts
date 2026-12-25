@@ -8,6 +8,7 @@
  */
 
 import { createCsrfMiddleware, createMiddleware, createStart } from '@tanstack/react-start'
+import { withSecurityHeaders } from './security-headers.ts'
 
 const csrf = createCsrfMiddleware({ filter: (ctx) => ctx.handlerType === 'serverFn' })
 
@@ -26,6 +27,8 @@ const unframed = createMiddleware().server(async ({ next }) => {
     result.response?.headers.append('content-security-policy', "frame-ancestors 'none'")
     // A tab the dashboard opens (an app, a deployment) can't reach back into it through `window.opener`.
     result.response?.headers.set('cross-origin-opener-policy', 'same-origin')
+    // HTTPS only, nosniff and the referrer rule (`security-headers.ts`).
+    if (result.response) withSecurityHeaders(result.response.headers)
   } catch {}
   return result
 })

@@ -6,7 +6,7 @@ import { FrameSection } from '#/site/landing/Frame'
 const QUESTIONS = [
   {
     q: 'Does it run Next.js?',
-    a: 'Yes, in beta. Next.js apps build and run with their cache, image optimization and middleware. Every other framework on this page is fully supported.',
+    a: 'Yes. Next.js 13.5 to 16 builds and runs with its cache, image optimization, middleware and partial prerendering, with nothing added to next.config.',
   },
   {
     q: 'Edge functions and edge regions?',

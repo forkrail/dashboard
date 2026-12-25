@@ -9,7 +9,8 @@
     "dev": "vite dev --port 3040",
     "build": "vite build",
     "preview": "vite preview",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "node --experimental-strip-types --no-warnings --test test/*.test.ts"
   },
   "dependencies": {
     "@aws-sdk/client-cloudwatch": "3.1156.0",

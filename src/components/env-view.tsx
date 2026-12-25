@@ -6,6 +6,7 @@ import { toast } from 'sonner'
 import { q, removeEnvVar, setEnvVars } from '#/lib/api'
 import { useRole } from '#/lib/roles'
 import type { Deployment, EnvVar, Environment, SharedEnvVar } from '#/lib/data/types'
+import { reservedEnv } from '#/lib/env-names'
 import { ago, useNow } from '#/lib/format'
 import { branchProblem } from '#/lib/git'
 import { cn } from '#/lib/utils'
@@ -44,14 +45,11 @@ function envLabel(targets: Environment[]) {
 }
 
 const VALID_KEY = /^[A-Za-z_][A-Za-z0-9_]*$/
-/** Names the platform keeps for itself (crates/cli/src/deploy.rs, `RESERVED_ENV` and `RESERVED_ENV_PREFIXES`). */
-const RESERVED = new Set(['_HANDLER', '_X_AMZN_TRACE_ID', 'AWS_ACCESS_KEY', 'AWS_SECRET_KEY', 'AWS_EXECUTION_ENV', 'HOME', 'LAMBDA_RUNTIME_DIR', 'LAMBDA_TASK_ROOT', 'NOW_REGION', 'PATH', 'PYTHONPATH', 'TEMP', 'TZ'])
-const RESERVED_PREFIX = /^(AWS_LAMBDA_|FORKRAIL_|_X_AMZN_)/
 
 export function keyProblem(key: string) {
   if (!key) return null
   if (!VALID_KEY.test(key)) return 'Letters, digits and underscores, not starting with a digit.'
-  if (RESERVED.has(key) || RESERVED_PREFIX.test(key)) return 'Kept for the platform: AWS_LAMBDA_*, FORKRAIL_*, PATH, HOME, TZ and the like.'
+  if (reservedEnv(key)) return 'Kept for the platform: AWS_LAMBDA_*, FORKRAIL_*, PATH, HOME, TZ and the like.'
   return null
 }
 

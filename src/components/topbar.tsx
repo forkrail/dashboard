@@ -42,6 +42,7 @@ const LABELS: Record<string, string> = {
   email: 'Email',
   webhooks: 'Webhooks',
   spend: 'Spend Management',
+  updates: 'Updates',
   new: 'New project',
   infrastructure: 'Infrastructure',
 }

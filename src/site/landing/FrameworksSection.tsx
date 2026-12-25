@@ -19,7 +19,7 @@ const STACK: { slug: FrameworkSlug; name: string; note: string; beta?: boolean }
   { slug: 'hono', name: 'Hono', note: 'web fetch standard · native typescript' },
   { slug: 'go', name: 'Go', note: 'compiled arm64 binary · low-memory cold starts' },
   { slug: 'rust', name: 'Rust', note: 'cargo [[bin]] · native aarch64 release' },
-  { slug: 'nextjs', name: 'Next.js', note: 'beta · shared router cache & tag revalidation', beta: true },
+  { slug: 'nextjs', name: 'Next.js', note: 'shared router cache & tag revalidation' },
 ]
 
 export function FrameworksSection() {

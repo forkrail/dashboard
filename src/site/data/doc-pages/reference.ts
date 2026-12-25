@@ -210,6 +210,7 @@ export const REFERENCE_PAGES: DocPage[] = [
             headers: ['Command', 'Does'],
             rows: [
               ['`forkrail install`', 'Install forkrail in an AWS account. `--domain`, `--email`, `--check` (checks only), `--yes`, `--terminal`. Run it again to continue where it stopped.'],
+              ['`forkrail upgrade`', 'Upgrade the install to this CLI’s release while apps keep serving. `--check` (says what would change), `--back` (the release before), `--yes`.'],
               ['`forkrail uninstall`', 'Delete everything `install` made. Asks you to type the domain unless `--yes`.'],
               ['`forkrail dashboard [URL]`', 'Show or set the dashboard’s address.'],
               ['`forkrail sweep`', 'List stored files no deployment uses; `--yes` deletes them.'],
