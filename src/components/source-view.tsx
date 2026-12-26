@@ -8,7 +8,7 @@
  */
 
 import { useMemo, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery } from '#/lib/react-query'
 import { ChevronRight, ExternalLink, File, Folder, FolderOpen, Loader2 } from 'lucide-react'
 
 import { q } from '#/lib/api'

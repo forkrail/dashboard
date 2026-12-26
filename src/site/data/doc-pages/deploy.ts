@@ -250,7 +250,24 @@ forkrail git disconnect shop`,
         blocks: [
           {
             type: 'p',
-            text: 'Connect one repository to several projects, each with its own root directory (`apps/web`, `services/api`). A push builds all of them. Dependencies install with the workspace’s package manager: the lockfile is found in the folders above the project, up to the repository’s top.',
+            text: 'Connect one repository to several projects, each with its own root directory (`apps/web`, `services/api`). A push builds all of them.',
+          },
+          {
+            type: 'p',
+            text: 'The import form finds your app and fills in its folder and framework. To deploy another one, click **Browse** and choose its folder.',
+          },
+          {
+            type: 'p',
+            text: '**Include files outside the root directory in the build** (under the root directory, on the import form and in **Settings → General**) sends the whole repository to the build, so the app can use the workspace’s lockfile and shared packages. It’s on for new projects with a root directory.',
+          },
+          {
+            type: 'list',
+            items: [
+              'Commands, `vercel.json` and the output directory are still the root directory’s, and only it is published. Its install finds the nearest lockfile, from the root directory up to the repository’s top.',
+              'Every `.gitignore` and `.vercelignore` in the repository applies, and dependencies, caches and `.env.local` files stay out. Anything else in the repository, like a committed `.env` or `.npmrc`, can be read by the build.',
+              'The build cache keeps the whole workspace’s `node_modules`.',
+              'Off, only the root directory is sent.',
+            ],
           },
         ],
       },
@@ -329,6 +346,205 @@ curl -X POST "https://dashboard.example.com/api/deploy-hooks/shop/<secret>?build
               'Git submodules and Git LFS files aren’t fetched.',
               'Builds get the commit’s files, never a GitHub token. The app’s private key is readable only by the control function and your AWS administrators.',
             ],
+          },
+        ],
+      },
+    ],
+  },
+  {
+    slug: 'agents',
+    category: 'Deploy',
+    title: 'Deploy from coding agents',
+    nav: 'Coding agents',
+    seoTitle: 'Deploy from Claude Code, Codex and Cursor with MCP',
+    summary:
+      'Let Claude Code, Codex, Cursor or any agent that speaks MCP deploy the app it works on, read build and runtime logs, set env vars and roll back. It acts as you, with your role and your team’s spend budget.',
+    description:
+      'Connect coding agents and chat apps to forkrail: the forkrail MCP server, the Claude Code and Codex plugin, Claude and ChatGPT connectors, AGENTS.md, and --json for scripts.',
+    sections: [
+      {
+        id: 'set-up',
+        title: 'Set it up',
+        blocks: [
+          {
+            type: 'steps',
+            items: [
+              {
+                title: 'Install the CLI',
+                text: 'The agent runs `forkrail mcp`, a server inside the CLI, so the CLI has to be on the machine the agent runs on.',
+                code: 'curl -fsSL https://forkrail.com/install | sh',
+                language: 'bash',
+              },
+              {
+                title: 'Sign in',
+                text: 'Approve the terminal in your browser. You can skip this: the agent’s `login` tool gives you the same link, once you tell it your dashboard’s address.',
+                code: 'forkrail login https://dashboard.example.com',
+                language: 'bash',
+              },
+              {
+                title: 'Add forkrail to your agent',
+                text: 'The plugin adds the MCP server, skills that teach the agent how forkrail deploys, and (in Claude Code) the `/forkrail:deploy`, `/forkrail:status`, `/forkrail:logs` and `/forkrail:rollback` commands.',
+              },
+            ],
+          },
+          {
+            type: 'code',
+            tabs: [
+              { label: 'Claude Code', language: 'bash', code: '/plugin marketplace add forkrail/forkrail\n/plugin install forkrail@forkrail' },
+              { label: 'Codex', language: 'bash', code: 'codex plugin marketplace add forkrail/forkrail\n# then install "forkrail" from /plugins' },
+              { label: 'MCP only', language: 'bash', code: 'claude mcp add forkrail -- forkrail mcp\ncodex mcp add forkrail -- forkrail mcp' },
+              { label: 'JSON config', language: 'json', code: '{\n  "mcpServers": {\n    "forkrail": { "command": "forkrail", "args": ["mcp"] }\n  }\n}' },
+            ],
+          },
+          {
+            type: 'p',
+            text: 'The JSON config works in Cursor, Windsurf, VS Code and other MCP clients. Then ask the agent to deploy: “deploy this as a preview” is enough.',
+          },
+        ],
+      },
+      {
+        id: 'chat-apps',
+        title: 'Chat apps: Claude and ChatGPT',
+        blocks: [
+          {
+            type: 'p',
+            text: 'Chat apps have no terminal to run the CLI in. They connect to your dashboard’s own MCP server instead, and you approve them in your browser like a terminal.',
+          },
+          {
+            type: 'steps',
+            items: [
+              {
+                title: 'Add the connector',
+                text: 'In Claude (claude.ai or the desktop app) or ChatGPT, add a custom connector with your dashboard’s address and `/mcp`. **Settings → Agents & CLI** has it ready to copy.',
+                code: 'https://dashboard.example.com/mcp',
+                language: 'text',
+              },
+              {
+                title: 'Approve it',
+                text: 'The app opens your dashboard, which shows who is asking and where the answer goes. Approve only what you started yourself. The app then acts as you, with your role; for an owner, with a member’s.',
+              },
+              {
+                title: 'Ask it to deploy',
+                text: 'A chat has no folder, so it sends the files with `deploy_files` (at most 3 MB in all) or starts from a template with `deploy_template`: a preview unless you ask for production. For a bigger project, deploy from your terminal.',
+              },
+            ],
+          },
+          {
+            type: 'code',
+            tabs: [
+              { label: 'Claude Code', language: 'bash', code: 'claude mcp add --transport http forkrail https://dashboard.example.com/mcp' },
+              { label: 'JSON config', language: 'json', code: '{\n  "mcpServers": {\n    "forkrail": { "url": "https://dashboard.example.com/mcp" }\n  }\n}' },
+            ],
+          },
+          {
+            type: 'p',
+            text: 'Coding agents can use it too, without the CLI. They deploy files they send, not a folder, so `forkrail mcp` stays the better fit on your own machine.',
+          },
+          {
+            type: 'list',
+            items: [
+              '**Disconnect an app** under **Account** or **Settings → Agents & CLI**. It stops working at once. An app unused for 90 days is disconnected by itself.',
+              '**A role change counts right away.** Someone removed from the team loses their connected apps too.',
+              '**Every change an app makes** is kept in the audit trail, with the app’s name.',
+            ],
+          },
+        ],
+      },
+      {
+        id: 'what-it-can-do',
+        title: 'What an agent can do',
+        blocks: [
+          {
+            type: 'table',
+            headers: ['Tool', 'Does'],
+            rows: [
+              ['`deploy`', 'Upload a folder and build it: a preview, or production with `production: true`. Waits about 50 seconds, then answers how the build stands.'],
+              ['`get_deployment`', 'A deployment’s status and URLs. `wait_seconds` waits for a build to end; a failed one comes with its last log lines.'],
+              ['`get_build_logs`', 'A deployment’s build log, the last lines or all of it.'],
+              ['`get_runtime_logs`', 'Requests and what the app printed: by time, status, path, text or request ID.'],
+              ['`list_projects`, `list_deployments`', 'The team’s projects, and a project’s deployments.'],
+              ['`promote`, `rollback`, `redeploy`, `cancel_deployment`', 'Make a deployment production, put the previous production back, build one again, or stop a build. Redeploying production needs `production: true`.'],
+              ['`list_env`, `set_env`, `remove_env`', 'Env vars per environment. Values are never read back.'],
+              ['`list_domains`, `get_domain`, `add_domain`', 'Domains and the DNS records they need.'],
+              ['`list_databases`, `create_database`, `connect_database`', 'Databases at the providers you linked under **Settings → Integrations**. Connecting one writes its env vars into the project; the agent never sees them.'],
+              ['`list_storage`, `create_files_store`, `connect_files_store`', 'Files stores, for `@vercel/blob`.'],
+              ['`create_edge_config`, `set_edge_config_items`, `connect_edge_config`', 'Edge Configs, for `@vercel/edge-config`. A changed item is live within seconds.'],
+              ['`get_spend`', 'The team’s spend budget and paused projects.'],
+              ['`get_firewall`, `list_drains`', 'A project’s [firewall](/docs/firewall) and [log drains](/docs/drains). The CLI’s server can also set the default rules and change drains.'],
+              ['`list_queue_topics`, `get_queue_topic`, `resend_queue_messages`', 'A project’s [queues](/docs/queues), and the messages given up on.'],
+              ['`list_workflow_runs`, `get_workflow_run`, `cancel_workflow_run`, `rerun_workflow_run`', '[Workflow](/docs/queues#workflows) runs, step by step.'],
+              ['`whoami`, `login`', 'Who the agent acts as; sign in with a link you open.'],
+              ['`deploy_files`, `deploy_template`', 'For chat apps (above): deploy files the app sends, or start from a template.'],
+              ['`read_docs`', 'These docs as Markdown, so the agent can check a setting before it guesses.'],
+            ],
+          },
+          {
+            type: 'p',
+            text: 'A deploy uploads what a `git clone` of the folder would hold: files your `.gitignore` and `.vercelignore` leave out stay home, and so do `node_modules`, `.git`, build output and `.env.local`. The build installs dependencies itself.',
+          },
+        ],
+      },
+      {
+        id: 'limits',
+        title: 'What an agent can’t do',
+        blocks: [
+          {
+            type: 'list',
+            items: [
+              '**More than you.** It signs in as you and has your [role](/docs/team-and-sign-in#roles): with the Developer role it can deploy previews but nothing that touches production; with Viewer it can only look.',
+              '**Raise a budget.** It can read the team’s [spend budget](/docs/spend-budgets) with `get_spend`, but not change it. A project paused by the budget stays paused until an owner acts.',
+              '**See your token.** The login lives in the CLI’s own file, never in the conversation. Sign a terminal out under **Account** in the dashboard, or with `forkrail logout`. A chat app gets a token of its own, which works only on `/mcp` and ends when you disconnect it.',
+            ],
+          },
+          {
+            type: 'callout',
+            tone: 'tip',
+            title: 'Previews first',
+            body: 'The plugin’s skills tell agents to deploy a preview unless you ask for production, and to give you its URL. Production is one `promote` away once you’ve looked at it.',
+          },
+        ],
+      },
+      {
+        id: 'agents-md',
+        title: 'Tell the project’s agents how it deploys',
+        blocks: [
+          {
+            type: 'p',
+            text: 'Run this in the project’s folder. It writes a short section into `AGENTS.md` (read by Codex, Cursor, Copilot and others) with the project’s name, previews first, the tools and the commands, and makes `CLAUDE.md` import it for Claude Code. Every agent session then deploys to the same project.',
+          },
+          { type: 'code', language: 'bash', code: 'forkrail agent init --project my-shop' },
+          {
+            type: 'p',
+            text: 'The section sits between a `forkrail:start` and a `forkrail:end` comment. Running it again replaces only that part; the rest of the file stays as you wrote it.',
+          },
+        ],
+      },
+      {
+        id: 'json',
+        title: 'Scripts: --json',
+        blocks: [
+          {
+            type: 'p',
+            text: 'Without MCP, the CLI answers in JSON: one document on stdout, progress on stderr. A failure is `{"status": "error", "reason", "message", "user_action_required"}` with exit code 1; when `user_action_required` is true, a person has to do something (sign in, say).',
+          },
+          {
+            type: 'code',
+            language: 'bash',
+            code: 'forkrail --json deploy . --no-wait     # answers the id\nforkrail --json inspect ID --wait 300  # waits for the build\nforkrail --json inspect ID --logs      # the build log\nforkrail --json logs my-shop           # requests, app output\nforkrail --json rollback my-shop',
+          },
+          {
+            type: 'p',
+            text: '`--json` works for `whoami`, `ls`, `inspect`, `deploy`, `redeploy`, `promote`, `rollback`, `cancel`, `env ls`, `logs` and `agent init`, through a login. In CI, set `FORKRAIL_TOKEN` and `FORKRAIL_API` instead of signing in.',
+          },
+        ],
+      },
+      {
+        id: 'docs-for-agents',
+        title: 'Docs for agents',
+        blocks: [
+          {
+            type: 'p',
+            text: 'Every docs page is Markdown at its address plus `.md` (this one is [/docs/agents.md](https://forkrail.com/docs/agents.md)). [/llms.txt](https://forkrail.com/llms.txt) lists them all and [/llms-full.txt](https://forkrail.com/llms-full.txt) is the whole site in one file. The `read_docs` tool reads the same pages.',
           },
         ],
       },
@@ -618,6 +834,43 @@ forkrail rm --project my-app          # delete a whole project (asks for the nam
               '`/docs` and `/docs/` both serve `docs/index.html`. A missing path gets your `404.html` with status 404.',
               'Files are revalidated on every visit (`max-age=0` and a 304) unless your `headers` say otherwise; hashed assets of known frameworks are cached for a year.',
               'A single-page app built with Vite needs a rewrite to `index.html`, as on Vercel: `{ "source": "/(.*)", "destination": "/index.html" }`.',
+            ],
+          },
+        ],
+      },
+      {
+        id: 'static-from-ci',
+        title: 'A static site built in CI',
+        blocks: [
+          {
+            type: 'p',
+            text: 'If your CI job already built the site into `dist/`, deploy only the finished files: copy them into a new folder as `public/`, next to a `vercel.json` with `"framework": null`. With no install or build command, the files are served as they are.',
+          },
+          {
+            type: 'code',
+            title: '.github/workflows/deploy.yml',
+            language: 'text',
+            code: `- run: curl -fsSL https://forkrail.com/install | sh
+- run: |
+    set -eu
+    stage=$(mktemp -d)
+    mkdir "$stage/public"
+    cp -R dist/. "$stage/public/"
+    printf '%s\\n' '{"framework":null}' > "$stage/vercel.json"
+    forkrail deploy "$stage" --project example-site
+  env:
+    FORKRAIL_TOKEN: \${{ secrets.FORKRAIL_TOKEN }}
+    FORKRAIL_API: https://dashboard.example.com`,
+          },
+          {
+            type: 'list',
+            items: [
+              '**The token:** run `forkrail login` once on your own machine and pick the team. Save the `token` from `~/.config/forkrail/auth.json` as the `FORKRAIL_TOKEN` secret. [In CI](/docs/team-and-sign-in#ci-tokens) has more.',
+              'This makes a preview. Add `--prod` to deploy to production.',
+              'Everything in `dist/` becomes public: check it holds nothing else.',
+              'Headers, redirects and `cleanUrls` go in the same `vercel.json`.',
+              'Your checkout’s `.gitignore` and `.vercelignore` stay behind, so a rule that ignores `dist/` can’t drop the site from the upload.',
+              'Then open the URL it prints and check `/`, a stylesheet, a nested page (`public/docs/index.html` answers `/docs` and `/docs/`) and a missing path, which answers 404 with your `404.html`.',
             ],
           },
         ],

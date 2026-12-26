@@ -20,8 +20,13 @@
  * Usage: `usage` / `account#<YYYY-MM>`: the account's use that month from its bill (`through`,
  * `use {<allowance>: {quantity, cost}}`, `read_at`), for the free allowances; `ttl` two months.
  *
- * Every item has a `pk` and an `sk`. Sessions and tokens also carry `uid`, which puts them in the
- * `by-user` index (a person's sessions and terminals). Times are milliseconds; `ttl` is seconds,
+ * Chat apps connected over MCP (`mcp/oauth.ts` says how each is used; a code or token by its hash):
+ * `mcpclient#<id>` (an app that registered itself), `mcpcode#…` (a sign-in's one-time code),
+ * `mcpgrant#<id>` (an app a person connected), `mcpaccess#…` and `mcprefresh#…` (its tokens), and
+ * `mcpclients#<network>` / `<window>`, the registrations from one place, and from anywhere, in ten minutes.
+ *
+ * Every item has a `pk` and an `sk`. Sessions, tokens and connected apps also carry `uid`, which puts
+ * them in the `by-user` index (a person's sessions, terminals and apps). Times are milliseconds; `ttl` is seconds,
  * for DynamoDB to delete an item some time after it ended (reads check `expires` themselves).
  *
  * A change of more than one item is one transaction (`transact`). The SDK sends each with an
@@ -306,6 +311,13 @@ export const keys = {
   token: (hash: string): Key => ({ pk: `token#${hash}`, sk: 'token' }),
   login: (hash: string): Key => ({ pk: `login#${hash}`, sk: 'login' }),
   code: (code: string): Key => ({ pk: `code#${code}`, sk: 'code' }),
+  mcpClient: (id: string): Key => ({ pk: `mcpclient#${id}`, sk: 'client' }),
+  mcpCode: (hash: string): Key => ({ pk: `mcpcode#${hash}`, sk: 'code' }),
+  mcpGrant: (id: string): Key => ({ pk: `mcpgrant#${id}`, sk: 'grant' }),
+  mcpAccess: (hash: string): Key => ({ pk: `mcpaccess#${hash}`, sk: 'access' }),
+  mcpRefresh: (hash: string): Key => ({ pk: `mcprefresh#${hash}`, sk: 'refresh' }),
+  /** The apps that registered themselves in one ten-minute window, from one network or (`all`) from anywhere. */
+  mcpClients: (from: string, window: number): Key => ({ pk: `mcpclients#${from}`, sk: String(window) }),
   /** The logins under way from one address (`-` for none known). */
   pending: (ip: string | null): Key => ({ pk: `pending#${ip ?? '-'}`, sk: 'pending' }),
   /** Logins started by anyone in one ten-minute window. */
@@ -333,6 +345,8 @@ export const keys = {
   verifyRate: (uid: number, hour: string): Key => ({ pk: `verify-rate#${uid}`, sk: hour }),
   /** The account's use this month (`2026-11`) from its bill, for the free allowances (account-use.ts). */
   accountUse: (month: string): Key => ({ pk: 'usage', sk: `account#${month}` }),
+  /** How many questions the dashboard asked that bill, by the day it asked (`d26`), in a month (account-use.ts). */
+  billQuestions: (month: string): Key => ({ pk: 'usage', sk: `asked#${month}` }),
 }
 
 /** Seconds, for `ttl`, from milliseconds. */

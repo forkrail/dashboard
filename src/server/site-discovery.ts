@@ -7,7 +7,7 @@ import * as site from './site.ts'
 /**
  * Machine-readable discovery files for search engines and AI agents:
  *   - /robots.txt          (host-aware: welcomes search + AI crawlers on the public site; Disallow: / on the dashboard)
- *   - /llms.txt            (llmstxt.org index of all 34 docs, 15 framework guides, and comparisons)
+ *   - /llms.txt            (llmstxt.org index of all docs, 15 framework guides, and comparisons)
  *   - /.well-known/llms.txt
  *   - /llms-full.txt       (complete single-file Markdown export of the public site)
  *   - /ai.txt              (explicit AI crawler, retrieval, summarization, and attribution policy)
@@ -505,7 +505,8 @@ function respond(request: Request, body: string, contentType: string, extraHeade
   return new Response(request.method === 'HEAD' ? null : body, { status: 200, headers })
 }
 
-function markdownForPath(pathname: string, origin: string): string | null {
+/** A page of the site as Markdown, by its path without `.md`; null if there's none. */
+export function markdownForPath(pathname: string, origin: string): string | null {
   const clean = pathname.endsWith('.md') ? pathname.slice(0, -3) : pathname
   if (clean === '/' || clean === '/index') return renderLandingMd(origin)
   if (clean === '/docs') return renderDocsIndexMd(origin)

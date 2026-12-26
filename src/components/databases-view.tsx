@@ -8,7 +8,8 @@
 
 import { type ReactNode, useState } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
-import { useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
+import { useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
+import { useQuery } from '#/lib/react-query'
 import { ArrowLeft, Check, ChevronRight, Database as DatabaseIcon, ExternalLink, KeyRound, Plus } from 'lucide-react'
 import { toast } from 'sonner'
 

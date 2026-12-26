@@ -42,3 +42,44 @@ export function projectNameProblem(name: string, taken: string[]): string | null
   if (taken.includes(name)) return `A project named ${name} exists already.`
   return null
 }
+
+/** `name` if no project has it, else the first of `name-2`, `name-3`, … that's free. One kept for the install (`dashboard`) goes on as `dashboard-app`. */
+export function freeName(name: string, taken: string[]): string {
+  if (RESERVED_PROJECT_NAMES.includes(name)) return freeName(`${name}-app`, taken)
+  if (!taken.includes(name)) return name
+  let n = 2
+  while (taken.includes(`${name.slice(0, 36)}-${n}`)) n++
+  return `${name.slice(0, 36)}-${n}`
+}
+
+/** A root directory as it's typed (`./apps/web/`) by the path it's kept as: `apps/web`, empty for the repository's top. */
+export function cleanFolder(text: string): string {
+  return text.trim().replace(/^\.?\/+/, '').replace(/\/+$/, '')
+}
+
+/** The folders `folder` is in, the outermost first: `apps`, `apps/web` for `apps/web/src`. */
+export function foldersAbove(folder: string): string[] {
+  const names = folder.split('/').slice(0, -1)
+  return names.map((_, i) => names.slice(0, i + 1).join('/'))
+}
+
+/** Each folder's own folders, by its path and by name; the repository's top is the empty path. */
+export function folderTree(folders: string[]): Map<string, string[]> {
+  const tree = new Map<string, string[]>()
+  for (const folder of folders) {
+    const parent = folder.slice(0, Math.max(0, folder.lastIndexOf('/')))
+    const beside = tree.get(parent)
+    if (beside) beside.push(folder)
+    else tree.set(parent, [folder])
+  }
+  for (const beside of tree.values()) beside.sort((a, b) => a.localeCompare(b))
+  return tree
+}
+
+/**
+ * Whether `folder` is surely not in the repository. A hidden one isn't listed,
+ * nor are all of a huge repository's.
+ */
+export function folderMissing(folder: string, found: { folders: string[]; complete: boolean }): boolean {
+  return !!folder && found.complete && !folder.split('/').some((name) => name.startsWith('.')) && !found.folders.includes(folder)
+}

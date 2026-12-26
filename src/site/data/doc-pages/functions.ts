@@ -293,7 +293,7 @@ forkrail project my-api --regions default            # no setting: where product
             type: 'callout',
             tone: 'note',
             title: 'Cost of crossing regions',
-            body: 'Traffic between the router and a function in another region costs $0.02 per GB instead of $0.01, and stays on AWS’s own network. Vercel bills the same trip as Fast Origin Transfer. [Spend limits](/docs/spend-budgets) count it.',
+            body: 'Traffic between the router and a function in another region costs from $0.02 per GB, by region, instead of $0.01, and stays on AWS’s own network. Vercel bills the same trip as Fast Origin Transfer. [Spend limits](/docs/spend-budgets) count it.',
           },
         ],
       },

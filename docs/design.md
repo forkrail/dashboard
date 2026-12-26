@@ -86,12 +86,26 @@ whole:
     are folded shut. Every fact row copies its value with a click and says so
     in place (`useCopy`); a click that ends a text selection copies nothing.
 - **Usage** is forkrail's cost alone, in forkrail's words (`lib/usage.ts`):
-  function duration and invocations, data transfer, and the fixed platform
-  items. No AWS or other platforms' names on it. A strip at the top has the three
-  figures (so far, usage, fixed). `/usage?item=<key>` opens one item: its
-  days, and the projects behind it. Function duration and invocations carry
-  what they would have cost with concurrent compute off, a worker for every request
-  (`UsageItem.alone`): shown when their row is hovered, and on their own page.
+  function duration and invocations, data transfer, storage, and the fixed
+  costs. Whoever runs the install pays for all of it, so nothing it costs may be
+  missing: a new kind of cost gets an item, or a part of one. No AWS or other
+  platforms' names on it. The page
+  (`components/usage-page.tsx`, its search in `lib/usage-search.ts`) is one
+  figure, under it how it splits (usage, fixed costs with their price a month,
+  what was free, tax) and the usage budget, one chart (the cost, or an item's
+  use; by item or by project; a day at a time or adding up) and one breakdown
+  (by item, project or day). A row is one line, and nothing is explained that the
+  row itself says. The whole install's figure is everything at list price, less
+  what's free every month, plus tax; a selection's (some projects, or one
+  environment) is what those used at list price, since the rest is shared.
+  `/usage?item=<key>` opens one item: its days, the projects behind it and what
+  it's made of. Function duration and invocations carry what they would have
+  cost with concurrent compute off, a worker for every request
+  (`UsageItem.alone`, only the requests a function answered): hovering their
+  rows shows what it saved (`components/saved-tip.tsx`, the dotted line under a
+  cost says there's something), and so do their pages. The projects page's card
+  has the same figure, a bar of usage and fixed costs, the items that cost the
+  most (`monthCost`) and the same hover.
   `billPace` is the one "on pace for" figure, here and on the projects page:
   what grows with traffic runs on at its rate so far, what's fixed at its
   monthly price. The fixed items are added up from what is running
@@ -109,16 +123,28 @@ whole:
   count; hours before it, and a database without the columns
   (`hasTunnelColumns`), use the request and response bodies. Its page lists
   each direction. Disk sizes need `ec2:DescribeVolumes` on the role.
-  Three more items are read from the account, each left out when the role
-  can't read it. "Stored files" (`server/storage.ts`) is each region's bucket
+  What the routers count as it's spent and nothing else sees is read from their
+  ledger (`usage_1h`, `lib/ledger.ts` says which meter is on which item): what
+  functions send out themselves, traffic between regions, the CDN, queues and
+  workflows, storage and key requests, and data transfer from the ledger's first
+  hour, at each region's price. A meter `lib/ledger.ts` doesn't know still
+  counts, under "Background work", so a new one is never left out.
+  More items are read from the account, each left out when the role can't read
+  it. "Stored files" (`server/storage.ts`) is each region's bucket
   at its daily size, with what it's made of now from a listing of the keys (by
   kind of file, and by project where the folder names one), plus the builder's
-  images. "Builds and actions" is the builder's and the control function's own
-  run time. "Keys and monitoring" is the fixed small change: encryption keys,
-  the health check, alarms and the metrics they watch. Parts that share a name
-  are shown under it (`Parts` in the usage route). Not counted yet: requests to
-  storage (no free count of them exists), and what functions send out to the
-  sites they call.
+  images. "Builds and actions" is the run time of forkrail's own functions.
+  "Background work" (`server/background.ts`) is what an install uses whether or
+  not anyone visits: its queues being watched, its own logs, the audit trail,
+  extra processor time, and reading the bill. "Keys and monitoring" is the fixed
+  small change: encryption keys, the health check, alarms and the metrics they
+  watch. Parts that share a name are shown under it (`Parts` in the usage page),
+  before the item's projects. What Files stores cost (kept, sent, read and
+  written) are parts of the same items, shared by the projects; a store with too
+  many files to list is sized from the bucket's own daily figure
+  (`server/held.ts`). Prices that differ by region
+  are in `server/prices.ts`, for every region the installer offers. A line under
+  the breakdown has the account's own bill so far, to hold the page against.
 - **Spend** (Team settings → Spend, `components/spend.tsx`) is spend
   protection's: the routers count every cost as it's spent, at list price,
   and pause a project the moment a budget is reached. The page reads the
@@ -128,8 +154,8 @@ whole:
   table records it, or when its own budget or the install's is reached and the
   routers have paused it but control hasn't recorded it yet. Every page has a
   banner while anything is paused, a paused project's pages say why, and Usage
-  opens with the metered month against the budget (it differs from the bill
-  below it: no free allowances, no tax). The notifier's spend notices are
+  has the metered month against the budget under its figure (it differs from the
+  bill: no fixed cost, no free allowances, no tax). The notifier's spend notices are
   owners' (`lib/notify.ts`).
 - **The sidebar, collapsed,** is a 72 px rail: 40 px buttons with the mark
   alone in the middle (18 px), set in `styles.css` since the preset sizes them
@@ -228,6 +254,9 @@ its response preview and traffic numbers from ClickHouse. On a full page load
 the server streams the same placeholders first and the data after them
 (curl gets the whole page at once: TanStack treats it as a bot). Hovering a
 link starts its queries, so a page is often ready by the time it's clicked.
+Pages take `useQuery` from `lib/react-query.ts`, not from the library: data that
+arrives before React has taken the page over would otherwise draw something else
+than the server's HTML, which React reports as an error and draws again.
 
 The server caches everything stale-while-revalidate (`cached()` in
 `server/aws.ts`): after the first load a page gets the last answer at once
@@ -587,6 +616,32 @@ stand-in for GitHub and `FORKRAIL_WEB_TABLE` at a table of your own (shaped like
 server that still sets `FORKRAIL_POSTGRES_SCHEMA` without `FORKRAIL_WEB_TABLE`
 is refused, so it can't write its stand-in people into the real table.
 
+## New project
+
+`/new` (`components/new-project.tsx`) has three ways in, and a projects page
+with no projects shows the same three with the templates.
+
+- **Git**: the last few repositories and their search; choosing one opens the
+  import form (below).
+- **The terminal**: the CLI's install line and the two commands after it, and
+  the coding agents, each copying its own setup (`lib/agents.ts`). "Create it
+  empty" makes a project with nothing deployed.
+- **Upload**: a folder or a zip, read in the browser (`lib/drop.ts`):
+  `node_modules`, `.git`, build output and `.env` files are left out, ignore
+  files are followed, and a `.env`'s values are offered as env vars. A site with
+  no `index.html` asks which page opens at its address. The browser asks for an
+  address for one zip of one exact size and SHA-256 (`lib/uploads-api.ts`) and
+  puts it straight into storage; the bucket takes that from the dashboard's own
+  address alone (its CORS rule `dashboard-uploads`, set by install and upgrade).
+  A new project's name must be free: the server refuses one that exists, whatever
+  the page knew.
+- **Templates** (`templates/`, `server/templates.ts`) are zipped by the server
+  and deployed the same way.
+
+"Build and Output Settings" (`components/build-settings.tsx`) are the build
+command, install command and output directory, here and in Settings → Build. Off
+means the framework preset's own; `vercel.json` wins over all of them.
+
 ## Git repositories
 
 A project deploys from a GitHub repository once one is connected in its
@@ -599,6 +654,12 @@ repo) does the asking.
   repositories the app was given on GitHub, through the control function's
   `git_repos`. With nothing typed it asks GitHub afresh; a search is answered
   from the list the function keeps for a minute.
+- `fetchGitFolders` (`gitFolders`): one repository's folders on a branch, those
+  with an app in them by framework, and the one to fill in as the root
+  directory, through `git_folders`. The import form fills in the folder and
+  its framework until the person chooses; "Browse" there and in Settings
+  (`components/folder-picker.tsx`) lists every folder. When they can't be
+  read the path is typed, as before.
 - `connectGitRepo` and `disconnectGitRepo`: `git_connect` and `git_disconnect`.
   The link is kept on the project's file in S3 (`git`), read in
   `server/state.ts`. Connecting again with another branch or root changes those.

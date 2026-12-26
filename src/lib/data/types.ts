@@ -53,6 +53,8 @@ export type GitLink = {
   branch: string
   /** The project's folder in the repository, when that isn't its top. */
   root: string | null
+  /** Builds of `root` get the rest of the repository too: a monorepo's lockfile and shared packages. */
+  workspace: boolean
   private: boolean
   connectedAt: number
   /** Who connected it: their GitHub username. */
@@ -94,6 +96,19 @@ export type GitRepos = {
   accounts: GitAccount[]
   repos: GitRepo[]
   total: number
+}
+
+/** A repository's folders at a branch's newest commit, and the apps in them (crates/cli/src/connect/folders.rs). */
+export type GitFolders = {
+  branch: string
+  /** The folder with the app to deploy; empty for the repository's top. */
+  root: string
+  /** The folders with an app in them, each with its preset's slug and name. `folder` is empty for the top. */
+  apps: { folder: string; framework: string; name: string }[]
+  /** Every folder by its path, but hidden ones and installed dependencies. */
+  folders: string[]
+  /** Whether that's all of them: a huge repository's are cut. */
+  complete: boolean
 }
 
 /**
@@ -298,6 +313,8 @@ export type FunctionSettings = {
   maxInflight?: number | null
   /** Its framework preset (a slug, lib/presets.ts); null finds it from the project's files. vercel.json's `framework` wins over it. */
   framework: string | null
+  /** Its Build and Output Settings (lib/build-settings.ts): each null for the framework's own. Absent from a server older than them. */
+  build?: import('../build-settings').BuildSettings
   /** What production runs now, and the framework it was built with. */
   production: { id: string; memoryMb: number; maxDurationS: number; concurrent: boolean; framework?: string } | null
   /** What production's vercel.json sets, which a redeploy of it keeps whatever the project says. */
@@ -546,8 +563,8 @@ export type Observability = {
 
 export type Range = '1h' | '24h' | '7d'
 
-/** What a usage item is measured in. Fixed items are measured in days. */
-export type UsageUnit = 'gb-hours' | 'invocations' | 'gb' | 'days' | 'requests' | 'images'
+/** What a usage item is measured in. Fixed items are measured in days; a `mixed` one adds up different things, so only its cost says anything. */
+export type UsageUnit = 'gb-hours' | 'invocations' | 'gb' | 'days' | 'requests' | 'images' | 'operations' | 'mixed'
 
 /** One project's part of a usage item, month to date. */
 export type ProjectUsage = { project: string; quantity: number; usd: number }
@@ -563,6 +580,8 @@ export type UsagePart = {
   rate?: string
   /** How much was used, in the item's unit; a fixed part has none. */
   quantity?: number
+  /** How much was used in the part's own words, where its unit isn't the item's: "12,300 requests". */
+  used?: string
   /** A fixed part's cost for the whole month. */
   monthly?: number
   /** Month to date. */
@@ -678,6 +697,8 @@ export type Usage = {
   freeKnown?: boolean
   /** The tax the account's bill adds, as a share of what it charges (0.149), when it could be read. */
   taxRate?: number
+  /** What the account's own bill has for the month so far, before tax: everything in the account, not only forkrail. */
+  accountUsd?: number
   /** Whether the selected period is the current billing month (shows pace & team budget). */
   isCurrentMonth?: boolean
   /** Whether the selected period has already ended (no partial "today" bar). */
@@ -690,7 +711,7 @@ export type Usage = {
   allProjects?: { project: string; usd: number }[]
   /** Metered usage total across all projects & environments in this period, for share context when scoped. */
   allUsageUsd?: number
-  /** Shared fixed platform + database cost excluded when scoped to specific projects or an environment. */
+  /** The fixed cost and the platform's own use, shared by every project: excluded when scoped to specific projects or an environment. */
   sharedFixedUsd?: number
   /** Per-project metered breakdown for the selected scope, costliest first. */
   projects?: UsageProjectBreakdown[]
@@ -701,7 +722,7 @@ export type Usage = {
 }
 
 /** What a free allowance is counted in. */
-export type AllowanceUnit = 'gb-hours' | 'invocations' | 'gb' | 'hours' | 'alarms' | 'metrics' | 'checks' | 'gb-months'
+export type AllowanceUnit = 'gb-hours' | 'invocations' | 'requests' | 'gb' | 'hours' | 'alarms' | 'metrics' | 'checks' | 'gb-months'
 
 /**
  * Some use is free every month. It's the account's: the bill takes it off the

@@ -6,7 +6,7 @@
 
 import { Suspense, useEffect, useState } from 'react'
 import { Link } from '@tanstack/react-router'
-import { keepPreviousData, useInfiniteQuery, useSuspenseQuery } from '@tanstack/react-query'
+import { keepPreviousData, useInfiniteQuery, useSuspenseQuery } from '#/lib/react-query'
 import { ArrowLeft, ChevronRight, CircleAlert, Loader2, Logs, Play, X } from 'lucide-react'
 
 import { q, type LogWindow } from '#/lib/api'

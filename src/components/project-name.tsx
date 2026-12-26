@@ -1,5 +1,5 @@
 import { useCallback } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery } from '#/lib/react-query'
 import { useHydrated } from '@tanstack/react-router'
 
 import { q } from '#/lib/api'

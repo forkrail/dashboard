@@ -96,6 +96,7 @@ import { CACHE_LOOKS, KEEP_WARM, checkCacheOp, isKeepWarm } from '../lib/next.ts
 import { checkSkewChange, type SkewChange } from '../lib/skew.ts'
 import { awsRegions, functionRegion, FUNCTION_REGIONS } from '../lib/regions.ts'
 import { MAX_INFLIGHT } from '../lib/concurrency.ts'
+import { buildSettingProblem } from '../lib/build-settings.ts'
 import { checkRetentionOp, installWide, looksOnly } from '../lib/retention.ts'
 import { SPEND_LOOKS, checkSpendOp } from '../lib/spend.ts'
 import { checkDeployHooksOp, deployHookUrl } from '../lib/notify.ts'
@@ -651,6 +652,16 @@ async function saveSettings(project: string, request: Request, who: Asker) {
   if (framework !== undefined && framework !== null && (typeof framework !== 'string' || !isPreset(framework))) {
     throw new Refusal(400, `framework: one of ${PRESETS.map((p) => p.slug).join(', ')}, or null to find it from the project's files`)
   }
+  // Build and Output Settings, by the control function's names: text ("" runs nothing), or null for the framework's own.
+  const build: { build_command?: string | null; install_command?: string | null; output_directory?: string | null } = {}
+  for (const [name, key] of [['build_command', 'buildCommand'], ['install_command', 'installCommand'], ['output_directory', 'outputDirectory']] as const) {
+    if (!(name in b)) continue
+    const v = b[name]
+    if (v !== null && typeof v !== 'string') throw new Refusal(400, `${name}: text, or null for the framework's own`)
+    const problem = buildSettingProblem(key, v)
+    if (problem) throw new Refusal(400, `${name}: ${problem.replace(/^[^:]*: /, '')}`)
+    build[name] = v === null ? null : v.trim()
+  }
   const auto = 'auto_assign_domains' in b ? b.auto_assign_domains : undefined
   if (auto !== undefined && auto !== null && typeof auto !== 'boolean') throw new Refusal(400, 'auto_assign_domains: true, false, or null for the default (true)')
   // Skew protection, as the CLI sends it (crates/cli/src/api.rs `project_settings`).
@@ -689,6 +700,7 @@ async function saveSettings(project: string, request: Request, who: Asker) {
     fluid: concurrent as boolean | null | undefined,
     max_inflight: setting(b, 'max_inflight', MAX_INFLIGHT.MIN, MAX_INFLIGHT.MAX),
     framework: framework as string | null | undefined,
+    ...build,
     auto_assign_domains: auto as boolean | null | undefined,
     ...skew,
     ...(keepWarm !== undefined ? { keep_warm: keepWarm } : {}),
@@ -699,6 +711,9 @@ async function saveSettings(project: string, request: Request, who: Asker) {
   // A control function from before requests per instance ignores them, and answers without them.
   if (change.max_inflight !== undefined && !(answer && typeof answer === 'object' && 'max_inflight' in answer)) {
     throw new Refusal(422, "this install's control function is older than requests per worker, so they didn't change: release forkrail's backend first")
+  }
+  if (Object.keys(build).length && !(answer && typeof answer === 'object' && 'build_command' in answer)) {
+    throw new Refusal(422, "this install's control function is older than build settings, so they didn't change: release forkrail's backend first")
   }
   return settingsOf(project)
 }

@@ -8,7 +8,7 @@
 
 import type { ReactNode } from 'react'
 import { Link, useHydrated } from '@tanstack/react-router'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery } from '#/lib/react-query'
 import { ArrowRight, Box, CornerDownRight, Database, FileText, Globe, Shield, Signpost, SquareFunction, TriangleAlert } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 

@@ -12,10 +12,12 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as AppRouteImport } from './routes/_app'
 import { Route as InstallRouteImport } from './routes/install'
 import { Route as InstallDotps1RouteImport } from './routes/install[.]ps1'
+import { Route as McpRouteImport } from './routes/mcp'
 import { Route as ProtectionRouteImport } from './routes/protection'
 import { Route as RobotsDottxtRouteImport } from './routes/robots[.]txt'
 import { Route as SignInRouteImport } from './routes/sign-in'
 import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
+import { Route as DotwellKnownSplatRouteImport } from './routes/[.]well-known.$'
 import { Route as AppIndexRouteImport } from './routes/_app.index'
 import { Route as AppAccountRouteImport } from './routes/_app.account'
 import { Route as AppDeploymentsRouteImport } from './routes/_app.deployments'
@@ -35,6 +37,11 @@ import { Route as DocsSlugRouteImport } from './routes/docs.$slug'
 import { Route as DownloadMacRouteImport } from './routes/download.mac'
 import { Route as FrameworksIndexRouteImport } from './routes/frameworks.index'
 import { Route as FrameworksSlugRouteImport } from './routes/frameworks.$slug'
+import { Route as OauthApproveRouteImport } from './routes/oauth.approve'
+import { Route as OauthAuthorizeRouteImport } from './routes/oauth.authorize'
+import { Route as OauthRegisterRouteImport } from './routes/oauth.register'
+import { Route as OauthRevokeRouteImport } from './routes/oauth.revoke'
+import { Route as OauthTokenRouteImport } from './routes/oauth.token'
 import { Route as AppAccountIndexRouteImport } from './routes/_app.account.index'
 import { Route as AppAccountDemoRouteImport } from './routes/_app.account.demo'
 import { Route as AppObservabilityIndexRouteImport } from './routes/_app.observability.index'
@@ -45,6 +52,7 @@ import { Route as AppObservabilityMiddlewareRouteImport } from './routes/_app.ob
 import { Route as AppObservabilityRequestsRouteImport } from './routes/_app.observability.requests'
 import { Route as AppProjectsProjectRouteImport } from './routes/_app.projects.$project'
 import { Route as AppSettingsIndexRouteImport } from './routes/_app.settings.index'
+import { Route as AppSettingsAgentsRouteImport } from './routes/_app.settings.agents'
 import { Route as AppSettingsDeploymentsRouteImport } from './routes/_app.settings.deployments'
 import { Route as AppSettingsEmailRouteImport } from './routes/_app.settings.email'
 import { Route as AppSettingsGitRouteImport } from './routes/_app.settings.git'
@@ -117,6 +125,11 @@ const InstallDotps1Route = InstallDotps1RouteImport.update({
   path: '/install.ps1',
   getParentRoute: () => rootRouteImport,
 } as any)
+const McpRoute = McpRouteImport.update({
+  id: '/mcp',
+  path: '/mcp',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ProtectionRoute = ProtectionRouteImport.update({
   id: '/protection',
   path: '/protection',
@@ -135,6 +148,11 @@ const SignInRoute = SignInRouteImport.update({
 const SitemapDotxmlRoute = SitemapDotxmlRouteImport.update({
   id: '/sitemap.xml',
   path: '/sitemap.xml',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DotwellKnownSplatRoute = DotwellKnownSplatRouteImport.update({
+  id: '/.well-known/$',
+  path: '/.well-known/$',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AppIndexRoute = AppIndexRouteImport.update({
@@ -232,6 +250,31 @@ const FrameworksSlugRoute = FrameworksSlugRouteImport.update({
   path: '/frameworks/$slug',
   getParentRoute: () => rootRouteImport,
 } as any)
+const OauthApproveRoute = OauthApproveRouteImport.update({
+  id: '/oauth/approve',
+  path: '/oauth/approve',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const OauthAuthorizeRoute = OauthAuthorizeRouteImport.update({
+  id: '/oauth/authorize',
+  path: '/oauth/authorize',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const OauthRegisterRoute = OauthRegisterRouteImport.update({
+  id: '/oauth/register',
+  path: '/oauth/register',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const OauthRevokeRoute = OauthRevokeRouteImport.update({
+  id: '/oauth/revoke',
+  path: '/oauth/revoke',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const OauthTokenRoute = OauthTokenRouteImport.update({
+  id: '/oauth/token',
+  path: '/oauth/token',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AppAccountIndexRoute = AppAccountIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -284,6 +327,11 @@ const AppProjectsProjectRoute = AppProjectsProjectRouteImport.update({
 const AppSettingsIndexRoute = AppSettingsIndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => AppSettingsRoute,
+} as any)
+const AppSettingsAgentsRoute = AppSettingsAgentsRouteImport.update({
+  id: '/agents',
+  path: '/agents',
   getParentRoute: () => AppSettingsRoute,
 } as any)
 const AppSettingsDeploymentsRoute = AppSettingsDeploymentsRouteImport.update({
@@ -612,10 +660,12 @@ export interface FileRoutesByFullPath {
   '/': typeof AppIndexRoute
   '/install': typeof InstallRoute
   '/install.ps1': typeof InstallDotps1Route
+  '/mcp': typeof McpRoute
   '/protection': typeof ProtectionRoute
   '/robots.txt': typeof RobotsDottxtRoute
   '/sign-in': typeof SignInRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
+  '/.well-known/$': typeof DotwellKnownSplatRoute
   '/account': typeof AppAccountRouteWithChildren
   '/deployments': typeof AppDeploymentsRoute
   '/domains': typeof AppDomainsRoute
@@ -631,6 +681,11 @@ export interface FileRoutesByFullPath {
   '/docs/$slug': typeof DocsSlugRoute
   '/download/mac': typeof DownloadMacRoute
   '/frameworks/$slug': typeof FrameworksSlugRoute
+  '/oauth/approve': typeof OauthApproveRoute
+  '/oauth/authorize': typeof OauthAuthorizeRoute
+  '/oauth/register': typeof OauthRegisterRoute
+  '/oauth/revoke': typeof OauthRevokeRoute
+  '/oauth/token': typeof OauthTokenRoute
   '/compare/': typeof CompareIndexRoute
   '/docs/': typeof DocsIndexRoute
   '/frameworks/': typeof FrameworksIndexRoute
@@ -641,6 +696,7 @@ export interface FileRoutesByFullPath {
   '/observability/middleware': typeof AppObservabilityMiddlewareRoute
   '/observability/requests': typeof AppObservabilityRequestsRoute
   '/projects/$project': typeof AppProjectsProjectRouteWithChildren
+  '/settings/agents': typeof AppSettingsAgentsRoute
   '/settings/deployments': typeof AppSettingsDeploymentsRoute
   '/settings/email': typeof AppSettingsEmailRoute
   '/settings/git': typeof AppSettingsGitRoute
@@ -705,10 +761,12 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/install': typeof InstallRoute
   '/install.ps1': typeof InstallDotps1Route
+  '/mcp': typeof McpRoute
   '/protection': typeof ProtectionRoute
   '/robots.txt': typeof RobotsDottxtRoute
   '/sign-in': typeof SignInRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
+  '/.well-known/$': typeof DotwellKnownSplatRoute
   '/deployments': typeof AppDeploymentsRoute
   '/domains': typeof AppDomainsRoute
   '/environment-variables': typeof AppEnvironmentVariablesRoute
@@ -721,6 +779,11 @@ export interface FileRoutesByTo {
   '/docs/$slug': typeof DocsSlugRoute
   '/download/mac': typeof DownloadMacRoute
   '/frameworks/$slug': typeof FrameworksSlugRoute
+  '/oauth/approve': typeof OauthApproveRoute
+  '/oauth/authorize': typeof OauthAuthorizeRoute
+  '/oauth/register': typeof OauthRegisterRoute
+  '/oauth/revoke': typeof OauthRevokeRoute
+  '/oauth/token': typeof OauthTokenRoute
   '/': typeof AppIndexRoute
   '/compare': typeof CompareIndexRoute
   '/docs': typeof DocsIndexRoute
@@ -731,6 +794,7 @@ export interface FileRoutesByTo {
   '/observability/functions': typeof AppObservabilityFunctionsRoute
   '/observability/middleware': typeof AppObservabilityMiddlewareRoute
   '/observability/requests': typeof AppObservabilityRequestsRoute
+  '/settings/agents': typeof AppSettingsAgentsRoute
   '/settings/deployments': typeof AppSettingsDeploymentsRoute
   '/settings/email': typeof AppSettingsEmailRoute
   '/settings/git': typeof AppSettingsGitRoute
@@ -794,10 +858,12 @@ export interface FileRoutesById {
   '/_app': typeof AppRouteWithChildren
   '/install': typeof InstallRoute
   '/install.ps1': typeof InstallDotps1Route
+  '/mcp': typeof McpRoute
   '/protection': typeof ProtectionRoute
   '/robots.txt': typeof RobotsDottxtRoute
   '/sign-in': typeof SignInRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
+  '/.well-known/$': typeof DotwellKnownSplatRoute
   '/_app/account': typeof AppAccountRouteWithChildren
   '/_app/deployments': typeof AppDeploymentsRoute
   '/_app/domains': typeof AppDomainsRoute
@@ -813,6 +879,11 @@ export interface FileRoutesById {
   '/docs/$slug': typeof DocsSlugRoute
   '/download/mac': typeof DownloadMacRoute
   '/frameworks/$slug': typeof FrameworksSlugRoute
+  '/oauth/approve': typeof OauthApproveRoute
+  '/oauth/authorize': typeof OauthAuthorizeRoute
+  '/oauth/register': typeof OauthRegisterRoute
+  '/oauth/revoke': typeof OauthRevokeRoute
+  '/oauth/token': typeof OauthTokenRoute
   '/_app/': typeof AppIndexRoute
   '/compare/': typeof CompareIndexRoute
   '/docs/': typeof DocsIndexRoute
@@ -824,6 +895,7 @@ export interface FileRoutesById {
   '/_app/observability/middleware': typeof AppObservabilityMiddlewareRoute
   '/_app/observability/requests': typeof AppObservabilityRequestsRoute
   '/_app/projects/$project': typeof AppProjectsProjectRouteWithChildren
+  '/_app/settings/agents': typeof AppSettingsAgentsRoute
   '/_app/settings/deployments': typeof AppSettingsDeploymentsRoute
   '/_app/settings/email': typeof AppSettingsEmailRoute
   '/_app/settings/git': typeof AppSettingsGitRoute
@@ -891,10 +963,12 @@ export interface FileRouteTypes {
     | '/'
     | '/install'
     | '/install.ps1'
+    | '/mcp'
     | '/protection'
     | '/robots.txt'
     | '/sign-in'
     | '/sitemap.xml'
+    | '/.well-known/$'
     | '/account'
     | '/deployments'
     | '/domains'
@@ -910,6 +984,11 @@ export interface FileRouteTypes {
     | '/docs/$slug'
     | '/download/mac'
     | '/frameworks/$slug'
+    | '/oauth/approve'
+    | '/oauth/authorize'
+    | '/oauth/register'
+    | '/oauth/revoke'
+    | '/oauth/token'
     | '/compare/'
     | '/docs/'
     | '/frameworks/'
@@ -920,6 +999,7 @@ export interface FileRouteTypes {
     | '/observability/middleware'
     | '/observability/requests'
     | '/projects/$project'
+    | '/settings/agents'
     | '/settings/deployments'
     | '/settings/email'
     | '/settings/git'
@@ -984,10 +1064,12 @@ export interface FileRouteTypes {
   to:
     | '/install'
     | '/install.ps1'
+    | '/mcp'
     | '/protection'
     | '/robots.txt'
     | '/sign-in'
     | '/sitemap.xml'
+    | '/.well-known/$'
     | '/deployments'
     | '/domains'
     | '/environment-variables'
@@ -1000,6 +1082,11 @@ export interface FileRouteTypes {
     | '/docs/$slug'
     | '/download/mac'
     | '/frameworks/$slug'
+    | '/oauth/approve'
+    | '/oauth/authorize'
+    | '/oauth/register'
+    | '/oauth/revoke'
+    | '/oauth/token'
     | '/'
     | '/compare'
     | '/docs'
@@ -1010,6 +1097,7 @@ export interface FileRouteTypes {
     | '/observability/functions'
     | '/observability/middleware'
     | '/observability/requests'
+    | '/settings/agents'
     | '/settings/deployments'
     | '/settings/email'
     | '/settings/git'
@@ -1072,10 +1160,12 @@ export interface FileRouteTypes {
     | '/_app'
     | '/install'
     | '/install.ps1'
+    | '/mcp'
     | '/protection'
     | '/robots.txt'
     | '/sign-in'
     | '/sitemap.xml'
+    | '/.well-known/$'
     | '/_app/account'
     | '/_app/deployments'
     | '/_app/domains'
@@ -1091,6 +1181,11 @@ export interface FileRouteTypes {
     | '/docs/$slug'
     | '/download/mac'
     | '/frameworks/$slug'
+    | '/oauth/approve'
+    | '/oauth/authorize'
+    | '/oauth/register'
+    | '/oauth/revoke'
+    | '/oauth/token'
     | '/_app/'
     | '/compare/'
     | '/docs/'
@@ -1102,6 +1197,7 @@ export interface FileRouteTypes {
     | '/_app/observability/middleware'
     | '/_app/observability/requests'
     | '/_app/projects/$project'
+    | '/_app/settings/agents'
     | '/_app/settings/deployments'
     | '/_app/settings/email'
     | '/_app/settings/git'
@@ -1168,15 +1264,22 @@ export interface RootRouteChildren {
   AppRoute: typeof AppRouteWithChildren
   InstallRoute: typeof InstallRoute
   InstallDotps1Route: typeof InstallDotps1Route
+  McpRoute: typeof McpRoute
   ProtectionRoute: typeof ProtectionRoute
   RobotsDottxtRoute: typeof RobotsDottxtRoute
   SignInRoute: typeof SignInRoute
   SitemapDotxmlRoute: typeof SitemapDotxmlRoute
+  DotwellKnownSplatRoute: typeof DotwellKnownSplatRoute
   CliLoginRoute: typeof CliLoginRoute
   CompareSlugRoute: typeof CompareSlugRoute
   DocsSlugRoute: typeof DocsSlugRoute
   DownloadMacRoute: typeof DownloadMacRoute
   FrameworksSlugRoute: typeof FrameworksSlugRoute
+  OauthApproveRoute: typeof OauthApproveRoute
+  OauthAuthorizeRoute: typeof OauthAuthorizeRoute
+  OauthRegisterRoute: typeof OauthRegisterRoute
+  OauthRevokeRoute: typeof OauthRevokeRoute
+  OauthTokenRoute: typeof OauthTokenRoute
   CompareIndexRoute: typeof CompareIndexRoute
   DocsIndexRoute: typeof DocsIndexRoute
   FrameworksIndexRoute: typeof FrameworksIndexRoute
@@ -1211,6 +1314,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof InstallDotps1RouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/mcp': {
+      id: '/mcp'
+      path: '/mcp'
+      fullPath: '/mcp'
+      preLoaderRoute: typeof McpRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/protection': {
       id: '/protection'
       path: '/protection'
@@ -1237,6 +1347,13 @@ declare module '@tanstack/react-router' {
       path: '/sitemap.xml'
       fullPath: '/sitemap.xml'
       preLoaderRoute: typeof SitemapDotxmlRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/.well-known/$': {
+      id: '/.well-known/$'
+      path: '/.well-known/$'
+      fullPath: '/.well-known/$'
+      preLoaderRoute: typeof DotwellKnownSplatRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_app/': {
@@ -1372,6 +1489,41 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof FrameworksSlugRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/oauth/approve': {
+      id: '/oauth/approve'
+      path: '/oauth/approve'
+      fullPath: '/oauth/approve'
+      preLoaderRoute: typeof OauthApproveRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/oauth/authorize': {
+      id: '/oauth/authorize'
+      path: '/oauth/authorize'
+      fullPath: '/oauth/authorize'
+      preLoaderRoute: typeof OauthAuthorizeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/oauth/register': {
+      id: '/oauth/register'
+      path: '/oauth/register'
+      fullPath: '/oauth/register'
+      preLoaderRoute: typeof OauthRegisterRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/oauth/revoke': {
+      id: '/oauth/revoke'
+      path: '/oauth/revoke'
+      fullPath: '/oauth/revoke'
+      preLoaderRoute: typeof OauthRevokeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/oauth/token': {
+      id: '/oauth/token'
+      path: '/oauth/token'
+      fullPath: '/oauth/token'
+      preLoaderRoute: typeof OauthTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/_app/account/': {
       id: '/_app/account/'
       path: '/'
@@ -1440,6 +1592,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/settings/'
       preLoaderRoute: typeof AppSettingsIndexRouteImport
+      parentRoute: typeof AppSettingsRoute
+    }
+    '/_app/settings/agents': {
+      id: '/_app/settings/agents'
+      path: '/agents'
+      fullPath: '/settings/agents'
+      preLoaderRoute: typeof AppSettingsAgentsRouteImport
       parentRoute: typeof AppSettingsRoute
     }
     '/_app/settings/deployments': {
@@ -1884,6 +2043,7 @@ const AppObservabilityRouteWithChildren =
   AppObservabilityRoute._addFileChildren(AppObservabilityRouteChildren)
 
 interface AppSettingsRouteChildren {
+  AppSettingsAgentsRoute: typeof AppSettingsAgentsRoute
   AppSettingsDeploymentsRoute: typeof AppSettingsDeploymentsRoute
   AppSettingsEmailRoute: typeof AppSettingsEmailRoute
   AppSettingsGitRoute: typeof AppSettingsGitRoute
@@ -1897,6 +2057,7 @@ interface AppSettingsRouteChildren {
 }
 
 const AppSettingsRouteChildren: AppSettingsRouteChildren = {
+  AppSettingsAgentsRoute: AppSettingsAgentsRoute,
   AppSettingsDeploymentsRoute: AppSettingsDeploymentsRoute,
   AppSettingsEmailRoute: AppSettingsEmailRoute,
   AppSettingsGitRoute: AppSettingsGitRoute,
@@ -2089,15 +2250,22 @@ const rootRouteChildren: RootRouteChildren = {
   AppRoute: AppRouteWithChildren,
   InstallRoute: InstallRoute,
   InstallDotps1Route: InstallDotps1Route,
+  McpRoute: McpRoute,
   ProtectionRoute: ProtectionRoute,
   RobotsDottxtRoute: RobotsDottxtRoute,
   SignInRoute: SignInRoute,
   SitemapDotxmlRoute: SitemapDotxmlRoute,
+  DotwellKnownSplatRoute: DotwellKnownSplatRoute,
   CliLoginRoute: CliLoginRoute,
   CompareSlugRoute: CompareSlugRoute,
   DocsSlugRoute: DocsSlugRoute,
   DownloadMacRoute: DownloadMacRoute,
   FrameworksSlugRoute: FrameworksSlugRoute,
+  OauthApproveRoute: OauthApproveRoute,
+  OauthAuthorizeRoute: OauthAuthorizeRoute,
+  OauthRegisterRoute: OauthRegisterRoute,
+  OauthRevokeRoute: OauthRevokeRoute,
+  OauthTokenRoute: OauthTokenRoute,
   CompareIndexRoute: CompareIndexRoute,
   DocsIndexRoute: DocsIndexRoute,
   FrameworksIndexRoute: FrameworksIndexRoute,

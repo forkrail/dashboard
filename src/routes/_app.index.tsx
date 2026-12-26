@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, lazy, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react'
 import { Link, createFileRoute, useNavigate } from '@tanstack/react-router'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { Activity, ArrowDownUp, ArrowUpRight, Ellipsis, GitCommitHorizontal, LayoutGrid, List, Plus, Search, X } from 'lucide-react'
@@ -9,6 +9,7 @@ import { Kbd, LoadMore, Page, PageHeader, SectionTitle, Segmented, Tag, sectionL
 import { GithubMark } from '#/components/logos'
 import { PersonAvatar, ProjectLogo } from '#/components/project-logo'
 import { ProjectName, useProjectName, useProjectTitles } from '#/components/project-name'
+import { HOVER_MARK, SavedTip } from '#/components/saved-tip'
 import { PausedMark } from '#/components/spend'
 import { DeployStatus, Dot } from '#/components/status'
 import { Bone, ProjectCardsSkeleton } from '#/components/skeletons'
@@ -26,12 +27,16 @@ import {
 } from '#/components/ui/dropdown-menu'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '#/components/ui/input-group'
 import { Popover, PopoverContent, PopoverTrigger } from '#/components/ui/popover'
+import { monthTotals, type monthCost } from '#/lib/allowances'
 import { q } from '#/lib/api'
 import { siteView } from '#/lib/site-view'
 import type { Deployment, ProjectSummary } from '#/lib/data/types'
-import { ago, compact, dateTime, ms, num, usd, usdShort, useNow, rate } from '#/lib/format'
-import { billPace } from '#/lib/usage'
+import { ago, compact, dateTime, money, ms, num, rate, usdShort, useNow } from '#/lib/format'
+import { savedOn, usageQuantity } from '#/lib/usage'
 import { cn } from '#/lib/utils'
+
+/** The first project's ways in: its own download, as most teams have projects. */
+const NoProjects = lazy(() => import('#/components/new-project').then((m) => ({ default: m.NoProjects })))
 
 export const Route = createFileRoute('/_app/')({
   loader: async ({ context }) => {
@@ -206,7 +211,11 @@ function ProjectsBody({ text, kind, sort, view, onClear }: { text: string; kind:
           {filtered ? 'Matching projects' : 'All projects'}
           <span className="tnum font-sans text-xs font-normal text-muted-foreground">{rows.length}</span>
         </SectionTitle>
-        {rows.length === 0 ? (
+        {data.summaries.length === 0 ? (
+          <Suspense fallback={<ProjectCardsSkeleton />}>
+            <NoProjects />
+          </Suspense>
+        ) : rows.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-input px-6 py-16 text-center">
             <p className="text-sm font-medium">{text.trim() ? `No project matches “${text.trim()}”` : 'No projects of this kind'}</p>
             <p className="mt-1 text-sm text-muted-foreground">Search by part of a name or a domain.</p>
@@ -550,20 +559,30 @@ function ProjectList({ rows, now }: { rows: ProjectSummary[]; now: number }) {
 
 /* ── side column ─────────────────────────────────────────────── */
 
-type Cost = { usage: number; fixed: number; fixedMonthly?: number; free?: number; freeMonth?: number; tax?: number; taxMonth?: number; taxRate?: number; from: number; to: number; since: number; daysInMonth: number }
-
 /**
- * The month's bill so far: one figure, where it's heading, and how much of it
- * moves with traffic. What each part is made of is on the usage page.
+ * The month's bill so far: one figure, where it's heading, and what costs the
+ * most. All of it, day by day and by project, is on the usage page.
  */
-function UsageBox({ cost, now }: { cost: Cost; now: number }) {
-  // The free allowances come off the whole and tax goes on it, so the bar and the two lines stay at list price.
-  const free = cost.free ?? 0
-  const tax = cost.tax ?? 0
-  const total = Math.max(0, cost.usage + cost.fixed - free) + tax
+/** One line of the month's card: a part of the bill with its dot, or an item under it. The rest of the props are a tooltip's. */
+function CostRow({ label, note, usd, dot, tone, strong, marked, ...tip }: { label: string; note?: string; usd: string; dot?: string; tone?: string; strong?: boolean; marked?: boolean } & ComponentProps<'div'>) {
+  return (
+    <div {...tip} className="flex items-baseline justify-between gap-3">
+      <dt className={cn('relative min-w-0 pl-4', !strong && 'text-muted-foreground')}>
+        {dot && <span className={cn('absolute top-1.5 left-0 size-2 rounded-full', dot)} />}
+        <span className="block truncate">{label}</span>
+        {note && <span className="tnum block text-xs text-muted-foreground">{note}</span>}
+      </dt>
+      <dd className={cn('tnum shrink-0', strong ? 'font-medium' : 'text-muted-foreground', marked && HOVER_MARK, tone)}>{usd}</dd>
+    </div>
+  )
+}
+
+function UsageBox({ cost, now }: { cost: ReturnType<typeof monthCost>; now: number }) {
+  const { total, pace } = monthTotals(cost)
   const elapsed = Math.max(0.5, (now - cost.from) / 86_400_000)
   const left = Math.max(0, Math.ceil(cost.daysInMonth - elapsed))
   const month = new Date(cost.from).toLocaleString('en-US', { month: 'long', timeZone: 'UTC' })
+  const rest = cost.usage - cost.top.reduce((a, i) => a + i.usd, 0)
   const usagePct = cost.usage + cost.fixed > 0 ? (cost.usage / (cost.usage + cost.fixed)) * 100 : 0
   return (
     <section aria-labelledby="usage-title">
@@ -581,47 +600,25 @@ function UsageBox({ cost, now }: { cost: Cost; now: number }) {
         <p className="text-xs text-muted-foreground">
           {month}, {left} {left === 1 ? 'day' : 'days'} left
         </p>
-        <p className="display mt-2 text-3xl leading-none">{usd(total)}</p>
-        <p className="mt-2 text-xs text-muted-foreground">
-          On pace for {usdShort(Math.max(0, billPace(cost.usage, cost.fixed, cost.fixedMonthly, cost) - (cost.freeMonth ?? 0)) + (cost.taxMonth ?? 0))} this month
-        </p>
-        <div className="mt-4 flex h-2 gap-0.5 overflow-hidden rounded-full" role="img" aria-label={`${usd(cost.usage)} from usage, ${usd(cost.fixed)} fixed`}>
+        <p className="display mt-2 text-3xl leading-none">{money(total)}</p>
+        <p className="tnum mt-2 text-xs text-muted-foreground">on pace for {usdShort(pace)}</p>
+        <div className="mt-4 flex h-2 gap-0.5 overflow-hidden rounded-full" role="img" aria-label={`${money(cost.usage)} from usage, ${money(cost.fixed)} fixed`}>
           <span className="rounded-full bg-series" style={{ width: `${usagePct}%` }} />
-          <span className="flex-1 rounded-full bg-baseline" />
+          <span className="flex-1 rounded-full bg-neutral" />
         </div>
-        <dl className="mt-3 flex flex-col gap-1.5 text-sm">
-          <div className="flex items-center justify-between gap-3">
-            <dt className="flex items-center gap-2">
-              <span className="size-2 rounded-full bg-series" />
-              Usage
-            </dt>
-            <dd className="tnum font-medium">{usd(cost.usage)}</dd>
-          </div>
-          <div className="flex items-center justify-between gap-3">
-            <dt className="flex items-center gap-2">
-              <span className="size-2 rounded-full bg-baseline" />
-              Fixed
-            </dt>
-            <dd className="tnum font-medium">{usd(cost.fixed)}</dd>
-          </div>
-          {free > 0 && (
-            <div className="flex items-center justify-between gap-3">
-              <dt className="flex items-center gap-2">
-                <span className="size-2 rounded-full bg-success" />
-                Free allowances
-              </dt>
-              <dd className="tnum font-medium text-success">−{usd(free)}</dd>
-            </div>
+        <dl className="mt-4 flex flex-col gap-2 text-sm">
+          <CostRow label="Usage" dot="bg-series" usd={money(cost.usage)} strong />
+          {cost.top.map((i) => (
+            <SavedTip key={i.key} item={i}>
+              <CostRow label={i.label} note={usageQuantity(i.unit, i.quantity)} usd={money(i.usd)} marked={!!savedOn(i)} />
+            </SavedTip>
+          ))}
+          {rest >= 0.005 && <CostRow label="Everything else" usd={money(rest)} />}
+          {cost.fixed > 0 && (
+            <CostRow label="Fixed costs" dot="bg-neutral" note={cost.fixedMonthly == null ? 'Whatever the traffic' : `${money(cost.fixedMonthly)} a month`} usd={money(cost.fixed)} strong />
           )}
-          {tax > 0 && (
-            <div className="flex items-center justify-between gap-3">
-              <dt className="flex items-center gap-2">
-                <span className="size-2 rounded-full bg-warning" />
-                Tax
-              </dt>
-              <dd className="tnum font-medium">{usd(tax)}</dd>
-            </div>
-          )}
+          {cost.free >= 0.005 && <CostRow label="Free every month" dot="bg-success" usd={`−${money(cost.free)}`} tone="text-success" strong />}
+          {cost.tax >= 0.005 && <CostRow label="Tax" dot="bg-warning" usd={money(cost.tax)} strong />}
         </dl>
       </Link>
     </section>

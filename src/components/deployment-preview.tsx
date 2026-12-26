@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery } from '#/lib/react-query'
 import { ArrowUpRight, ImageOff } from 'lucide-react'
 
 import type { PagePreview } from '#/lib/data/types'

@@ -28,8 +28,12 @@ test("the dashboard's own pages, terminals and reads go on", () => {
 })
 
 test('what proves itself another way than the session is let through', () => {
-  for (const path of ['/api/builds/0a1b2c3d/log', '/api/github/webhook', '/api/deploy-hooks/shop/abc123', '/api/v1/deploy']) assert.equal(crossSite(post(path, app), path, 'router'), null, path)
+  for (const path of ['/api/builds/0a1b2c3d/log', '/api/github/webhook', '/api/deploy-hooks/shop/abc123', '/api/v1/deploy', '/mcp', '/oauth/token', '/oauth/register', '/oauth/revoke']) assert.equal(crossSite(post(path, app), path, 'router'), null, path)
   assert.equal(crossSite(post('/api/builds/0a1b2c3d/log/more', app), '/api/builds/0a1b2c3d/log/more', 'router')?.status, 403)
+})
+
+test('the page that asks about a chat app takes a yes from the dashboard alone', () => {
+  for (const path of ['/oauth/authorize', '/oauth/approve']) assert.equal(crossSite(post(path, app), path, 'router')?.status, 403, path)
 })
 
 test('it runs before the gate, so a refused sign-out signs nobody out', () => {

@@ -287,7 +287,7 @@ export async function setRole(userId: number, role: Role, by: Actor): Promise<vo
   })
 }
 
-/** Take someone out of the team and end their sessions and their terminals' logins. They can't sign in again until added. */
+/** Take someone out of the team and end their sessions, their terminals' logins and the apps they connected. They can't sign in again until added. */
 export async function removeMember(userId: number, by: Actor): Promise<void> {
   const removed = await retrying(async () => {
     const [member, user] = await getMany([keys.member(userId), keys.user(userId)])
@@ -306,7 +306,7 @@ export async function removeMember(userId: number, by: Actor): Promise<void> {
   if (!removed) return
   // They count for nothing once the membership is gone (none is older than a new one would be);
   // deleted so they don't linger. One made in the last second may be missed by the index.
-  const left = [...(await ofUser(userId, 'session#')), ...(await ofUser(userId, 'token#'))]
+  const left = (await Promise.all(['session#', 'token#', 'mcpgrant#'].map((kind) => ofUser(userId, kind)))).flat()
   await writeMany(left.map((s) => ({ delete: { pk: s.pk, sk: s.sk } })))
 }
 

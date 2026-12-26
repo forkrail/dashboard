@@ -7,6 +7,7 @@
  */
 
 import type { DeployHooksOp } from '../server/control'
+import { ipv4, privateV4, privateV6 } from './addresses'
 import { validBranch } from './domains'
 
 /* ── deploy hooks ────────────────────────────────────────────── */
@@ -287,70 +288,6 @@ export function webhookUrlProblem(text: string): string | null {
   if (v4) return privateV4(v4) ? `${host} is a private or reserved address` : null
   if (!host.includes('.')) return `${host} isn't a public host name`
   return null
-}
-
-/** A dotted IPv4 address (the URL parser has already turned other spellings into this one), or null. */
-function ipv4(host: string): number[] | null {
-  const parts = host.split('.')
-  if (parts.length !== 4 || !parts.every((p) => /^\d{1,3}$/.test(p))) return null
-  const n = parts.map(Number)
-  return n.every((x) => x <= 255) ? n : null
-}
-
-/** In a private, shared, loopback, link-local, documentation, benchmarking, multicast or reserved range. */
-function privateV4([a, b, c]: number[]) {
-  return (
-    a === 0 ||
-    a === 10 ||
-    a === 127 ||
-    a >= 224 ||
-    (a === 100 && b >= 64 && b <= 127) ||
-    (a === 169 && b === 254) ||
-    (a === 172 && b >= 16 && b <= 31) ||
-    (a === 192 && b === 168) ||
-    (a === 192 && b === 0 && (c === 0 || c === 2)) ||
-    (a === 192 && b === 88 && c === 99) ||
-    (a === 198 && (b === 18 || b === 19)) ||
-    (a === 198 && b === 51 && c === 100) ||
-    (a === 203 && b === 0 && c === 113)
-  )
-}
-
-/** An IPv6 address's eight groups, `::` filled in and an IPv4 tail turned into two groups; null if it isn't one. */
-function groups(text: string): number[] | null {
-  let s = text.toLowerCase().split('%')[0]
-  const tail = /(\d+\.\d+\.\d+\.\d+)$/.exec(s)
-  if (tail) {
-    const v4 = ipv4(tail[1])
-    if (!v4) return null
-    s = s.slice(0, -tail[1].length) + `${((v4[0] << 8) | v4[1]).toString(16)}:${((v4[2] << 8) | v4[3]).toString(16)}`
-  }
-  const halves = s.split('::')
-  if (halves.length > 2) return null
-  const parse = (h: string) => (h ? h.split(':').map((g) => (/^[0-9a-f]{1,4}$/.test(g) ? parseInt(g, 16) : NaN)) : [])
-  const head = parse(halves[0])
-  const rest = halves.length === 2 ? parse(halves[1]) : []
-  const missing = 8 - head.length - rest.length
-  if (halves.length === 1 ? missing !== 0 : missing < 1) return null
-  const all = [...head, ...Array(halves.length === 2 ? missing : 0).fill(0), ...rest]
-  return all.every((g) => Number.isFinite(g)) ? all : null
-}
-
-function privateV6(text: string) {
-  const g = groups(text)
-  if (!g) return true
-  const zeroTo = (n: number) => g.slice(0, n).every((x) => x === 0)
-  if (zeroTo(8)) return true // ::
-  if (zeroTo(7) && g[7] === 1) return true // ::1
-  if (zeroTo(5) && g[5] === 0xffff) return privateV4([g[6] >> 8, g[6] & 255, g[7] >> 8, g[7] & 255]) // ::ffff:a.b.c.d
-  if (zeroTo(6)) return true // ::a.b.c.d, deprecated
-  if (g[0] === 0x64 && g[1] === 0xff9b) return privateV4([g[6] >> 8, g[6] & 255, g[7] >> 8, g[7] & 255]) // NAT64
-  if ((g[0] & 0xfe00) === 0xfc00) return true // fc00::/7 unique local
-  if ((g[0] & 0xffc0) === 0xfe80) return true // fe80::/10 link-local
-  if ((g[0] & 0xff00) === 0xff00) return true // multicast
-  if (g[0] === 0x2001 && g[1] === 0x0db8) return true // documentation
-  if (g[0] === 0x0100 && g[1] === 0 && g[2] === 0 && g[3] === 0) return true // 100::/64 discard
-  return false
 }
 
 /** The verification snippet the create dialog shows. */

@@ -4,6 +4,7 @@ import { setupRouterSsrQueryIntegration } from '@tanstack/react-router-ssr-query
 
 import { LoadError } from './components/load-error'
 import { DefaultPending } from './components/skeletons'
+import { setupWaiting } from './lib/waiting'
 import { routeTree } from './routeTree.gen'
 
 export function getRouter() {
@@ -28,6 +29,8 @@ export function getRouter() {
   })
 
   setupRouterSsrQueryIntegration({ router, queryClient })
+  // After it: what the server drew without data goes with each page, so the browser's first render matches.
+  setupWaiting(router)
 
   return router
 }

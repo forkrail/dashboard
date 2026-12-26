@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import { Link, createFileRoute, useHydrated } from '@tanstack/react-router'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '#/lib/react-query'
 import { CircleCheck, CircleX, Loader2 } from 'lucide-react'
 
 import { SettingCard } from '#/components/settings'

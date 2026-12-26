@@ -7,7 +7,7 @@
  * kept source, in the builder, has them all.
  */
 
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from './react-query'
 
 import { fetchBuildLog } from './api'
 import type { BuildLine, BuildLogLine, BuildLogPage, BuildStep, DeployStatus } from './data/types'

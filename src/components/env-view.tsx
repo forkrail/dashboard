@@ -1,5 +1,5 @@
 import { createContext, useContext, useRef, useState, type ReactNode } from 'react'
-import { useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient, useSuspenseQuery } from '#/lib/react-query'
 import { Ellipsis, FileUp, GitBranch, Loader2, Lock, Search } from 'lucide-react'
 import { toast } from 'sonner'
 

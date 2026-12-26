@@ -8,7 +8,7 @@
 
 import { useState } from 'react'
 import { Link, useRouter } from '@tanstack/react-router'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '#/lib/react-query'
 import { Archive, ArchiveRestore, Bell, CirclePause, CircleX, EyeOff, Gauge, LockKeyholeOpen, Settings, ShieldAlert, TrendingUp, Zap } from 'lucide-react'
 import { toast } from 'sonner'
 

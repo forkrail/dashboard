@@ -1,5 +1,5 @@
 import { useNavigate } from '@tanstack/react-router'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery } from '#/lib/react-query'
 import { Activity, Camera, ChartNoAxesColumn, Crosshair, Database, Eye, EyeOff, FolderPlus, Globe, Layers, LayoutGrid, Logs, Moon, Settings, Sun, Variable } from 'lucide-react'
 
 import { q } from '#/lib/api'

@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query'
+import { useQuery } from '#/lib/react-query'
 import { useHydrated } from '@tanstack/react-router'
 
 import { q } from '#/lib/api'
@@ -54,8 +54,9 @@ export function ProjectLogo({ name, className }: { name: string; className?: str
   // Before the list arrives: an empty tile, so nothing flashes and is replaced.
   if (!data || !hydrated) return <span aria-hidden className={cn(tile, 'bg-muted')} style={{ borderRadius: '28%' }} />
 
-  // A name that is no project (a deleted one in an old row): its initial on a tint.
-  if (!ref) {
+  // A name that is no project (a deleted one in an old row), or a project with nothing in production
+  // yet, so what it's built with isn't known: its initial on a tint.
+  if (!ref?.production) {
     const tint = TINTS[hashString(name) % TINTS.length]
     return (
       <span

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { createFileRoute } from '@tanstack/react-router'
-import { useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient, useSuspenseQuery } from '#/lib/react-query'
 import { Loader2, Lock, UserMinus } from 'lucide-react'
 import { toast } from 'sonner'
 

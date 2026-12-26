@@ -18,7 +18,8 @@
  *
  * A terminal signs in another way (`forkrail login`, `tokens.ts`) and then
  * talks to `/api/v1` only, with its token in an Authorization header and never
- * a cookie: `bearer` says whose it is.
+ * a cookie: `bearer` says whose it is. A chat app a person connected (`mcp/oauth.ts`) has a token
+ * of its own too, for the MCP server at `/mcp` and nothing else.
  *
  * On a laptop there is no gate unless FORKRAIL_AUTH=github asks for one: the
  * developer is the install's first owner (or FORKRAIL_DEV_LOGIN).
@@ -31,6 +32,8 @@ import { getRequest } from '@tanstack/react-start/server'
 import * as accounts from './accounts.ts'
 import type { Account, Actor, Role } from './accounts.ts'
 import * as github from './github.ts'
+import { bearerFor } from './mcp/internal.ts'
+import { MCP_OPEN } from './mcp/paths.ts'
 import * as tokens from './tokens.ts'
 import { OWN_PROJECT } from './own.ts'
 import { orLast } from './ride-out.ts'
@@ -106,6 +109,11 @@ function sessionCookie(request: Request) {
 
 function oauthCookie(request: Request) {
   return secure(request) ? '__Host-forkrail_oauth' : 'forkrail_oauth'
+}
+
+/** This dashboard's own address as the asker reached it, `https://dashboard.example.com`: for the links and addresses it hands out. */
+export function originOf(request: Request): string {
+  return `${secure(request) ? 'https' : 'http'}://${hostOf(request)}`
 }
 
 function cookie(request: Request, name: string, value: string, maxAge: number) {
@@ -196,6 +204,9 @@ const rememberedTokens = new Map<string, { at: number; account: TerminalAccount 
  * visits can make a request that counts as its user's.
  */
 export async function bearer(request: Request): Promise<{ viewer: Viewer; account: TerminalAccount; token: string } | null> {
+  // A chat app's call, made for it by the dashboard's own MCP server; its token from anywhere else is nobody's.
+  const app = bearerFor(request)
+  if (app !== undefined) return app && { viewer: viewerOf(app.account), account: app.account, token: app.token }
   const token = /^Bearer (frk_[\w-]{40,100})$/.exec(request.headers.get('authorization') ?? '')?.[1]
   if (!token) return null
   let hit = rememberedTokens.get(token)
@@ -335,7 +346,8 @@ async function ownDeployment(host: string): Promise<boolean> {
  * first callback is the built-in address itself.
  */
 async function moved(request: Request, pathname: string, handlerType: string, app: github.App): Promise<Response | null> {
-  if (handlerType === 'serverFn' || (request.method !== 'GET' && request.method !== 'HEAD')) return null
+  // Chat apps' addresses move whatever the method: the app's sign-in names one address, and it's the pages' (mcp/oauth.ts).
+  if (handlerType === 'serverFn' || (request.method !== 'GET' && request.method !== 'HEAD' && !MCP_OPEN.test(pathname))) return null
   if (/^\/(auth|api|_serverFn)\//.test(pathname) || pathname === '/protection' || pathname === CALLBACK_PATH) return null
   const home = new URL(app.callback)
   if (home.protocol !== 'https:') return null
@@ -492,6 +504,8 @@ export async function gate(request: Request, pathname: string, handlerType: stri
   if ((method === 'GET' || method === 'POST') && /^\/api\/deploy-hooks\/[^/]+\/[^/]+$/.test(pathname)) return null
   // A terminal with its token, or one asking to sign in (routes/api.v1.$.ts checks which).
   if (pathname.startsWith('/api/v1/')) return null
+  // A chat app with its token, or signing in: each address checks what it's sent (server/mcp/). The page that approves one isn't among them.
+  if (MCP_OPEN.test(pathname)) return null
   // Where the routers send visitors of a protected deployment: a member is let in once signed in,
   // anyone with the password at once (routes/protection.ts decides).
   if (pathname === '/protection' && (method === 'GET' || method === 'HEAD' || method === 'POST')) return null

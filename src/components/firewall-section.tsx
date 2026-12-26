@@ -9,7 +9,7 @@
 
 import { useState, type ReactNode } from 'react'
 import { Link, useHydrated } from '@tanstack/react-router'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '#/lib/react-query'
 import { CircleAlert, Info, Loader2, ShieldAlert, ShieldCheck } from 'lucide-react'
 import { toast } from 'sonner'
 

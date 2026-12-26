@@ -10,7 +10,7 @@
 
 import { useState, type ReactNode } from 'react'
 import { useHydrated, useNavigate } from '@tanstack/react-router'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery } from '#/lib/react-query'
 import { toast } from 'sonner'
 import { CircleAlert, CircleDot, Ellipsis, GitCommitVertical, Loader2, Plus, ShieldBan, Upload } from 'lucide-react'
 

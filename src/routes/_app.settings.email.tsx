@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { createFileRoute } from '@tanstack/react-router'
-import { useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient, useSuspenseQuery } from '#/lib/react-query'
 import { CircleCheck, CircleX, ExternalLink, Loader2, Send } from 'lucide-react'
 import { toast } from 'sonner'
 

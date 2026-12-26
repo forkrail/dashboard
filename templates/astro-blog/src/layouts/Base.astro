@@ -1,0 +1,40 @@
+---
+import '../styles/global.css'
+
+interface Props {
+  title?: string
+  description?: string
+}
+
+const name = 'Field Notes'
+const { title, description = 'Notes on making small, durable things: software, tools and habits.' } = Astro.props
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="alternate" type="application/rss+xml" title={name} href="/rss.xml" />
+    <title>{title ? `${title} · ${name}` : name}</title>
+    <meta name="description" content={description} />
+  </head>
+  <body>
+    <header class="top">
+      <a href="/" class="brand"><span class="mark">F</span>{name}</a>
+      <nav>
+        <a href="/#posts">Posts</a>
+        <a href="/#tags">Tags</a>
+        <a href="/rss.xml">RSS</a>
+      </nav>
+    </header>
+    <main>
+      <slot />
+    </main>
+    <footer class="bottom">
+      <span>© {new Date().getFullYear()} {name}</span>
+      <span>Built with Astro, as static pages</span>
+    </footer>
+  </body>
+</html>

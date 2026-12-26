@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactNode } from 'react'
-import { keepPreviousData, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
+import { keepPreviousData, useQuery, useQueryClient, useSuspenseQuery } from '#/lib/react-query'
 import { ArrowDown, ArrowUp, Check, Copy, Filter, FilterX, Globe, Maximize2, Monitor, MoreHorizontal, Search, Smartphone, Tablet, X } from 'lucide-react'
 import { toast } from 'sonner'
 

@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery } from '#/lib/react-query'
 
 import { q } from '#/lib/api'
 import type { Range } from '#/lib/data/types'

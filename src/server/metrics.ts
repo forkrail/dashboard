@@ -12,9 +12,12 @@ import { CACHE_RESULTS, type CacheSplit, type StartStats } from '../lib/next.ts'
 import type { CdnOverview, CdnPoint, CdnTotals, IsrPoint, IsrTotals, NotCached, PathStep } from '../lib/cdn.ts'
 import { MW_RESULTS, SERVED, noneMw, noneServed, type CachePaths, type ExternalStats, type FunctionStats, type MiddlewareStats, type MwResult, type RequestStats, type Served } from '../lib/observability.ts'
 import { freeAllowances, type Meter } from '../lib/allowances.ts'
-import { accountUse } from './account-use.ts'
-import { cached } from './aws.ts'
-import { BACKUP_GB_MONTH, READ_UNIT, TABLE_GB_MONTH, WRITE_UNIT, databaseUse, fixedParts, networkTraffic, ownFunctions } from './costs.ts'
+import { FILES, LEDGER_FREE, ledgerItems, type LedgerRow } from '../lib/ledger.ts'
+import { accountUse, billQuestions } from './account-use.ts'
+import { background, keyRequests, type BackgroundPart } from './background.ts'
+import { HOME_REGION, cached } from './aws.ts'
+import { BACKUP_GB_MONTH, READ_UNIT, TABLE_GB_MONTH, WRITE_UNIT, databaseUse, fixedParts, logStreamPart, networkTraffic, ownFunctions } from './costs.ts'
+import { ARM_GB_SECOND, X86_GB_SECOND, betweenGb, egressGb } from './prices.ts'
 import { keptOn, stored } from './storage.ts'
 import { query, type Params } from './clickhouse.ts'
 import { deploymentRecord, deploymentTargets, getProject, listProjects } from './state.ts'
@@ -1156,6 +1159,8 @@ type UsageRow = {
   deployment: string
   requests: number
   bytes_out: number
+  /** Of `bytes_out`, what went before the routers' ledger began, which counts it from then on. */
+  out_before: number
   bytes_in: number
   invocations: number
   gb_s: number
@@ -1180,10 +1185,22 @@ const hasTunnelColumns = cached(60_000, async () => {
 })
 
 /**
+ * Whether a function's time was near its router: what passed between regions instead is the ledger's, at that price
+ * (`inter_region_bytes`), so it isn't counted here again. A deployment both routers ran that hour stays here.
+ */
+const near = (ledger: boolean) =>
+  ledger
+    ? `(i.hour, i.deployment, i.region) NOT IN (
+                     SELECT f.hour, f.deployment, f.region FROM forkrail.usage_1h AS f
+                     WHERE f.hour >= fromUnixTimestamp64Milli({from:Int64}, 'UTC') AND f.hour < fromUnixTimestamp64Milli({to:Int64}, 'UTC') AND f.meter IN ('inter_region_bytes', 'tunnel_bytes')
+                     GROUP BY f.hour, f.deployment, f.region HAVING countIf(f.meter = 'tunnel_bytes') = 0)`
+    : '1'
+
+/**
  * Traffic and billed function time over `[from, to)`, by day, project and
  * deployment: the two rollups, nothing raw.
  */
-const usageSql = (tunnel: boolean) => `WITH
+const usageSql = (tunnel: boolean, ledger: boolean) => `WITH
     ${
       tunnel
         ? `(SELECT ifNull(minOrNull(c.hour), toDateTime('2100-01-01 00:00:00', 'UTC'))
@@ -1192,18 +1209,19 @@ const usageSql = (tunnel: boolean) => `WITH
         : `toDateTime('2100-01-01 00:00:00', 'UTC')`
     } AS counted_from,
     req AS (SELECT toString(toDate(r.minute)) AS d, r.project AS p, r.deployment AS dep, sum(r.requests) AS requests, sum(r.bytes_out) AS bytes_out, sum(r.bytes_in) AS bytes_in,
+                   sumIf(r.bytes_out, r.minute < fromUnixTimestamp64Milli({ledger_from:Int64}, 'UTC')) AS out_before,
                    sumIf(r.bytes_out + r.bytes_in, r.minute < counted_from) AS hop_bodies
             FROM forkrail.requests_1m AS r
             WHERE r.minute >= fromUnixTimestamp64Milli({from:Int64}, 'UTC') AND r.minute < fromUnixTimestamp64Milli({to:Int64}, 'UTC') AND r.entry = 'https'
             GROUP BY d, p, dep),
     inv AS (SELECT toString(toDate(i.hour)) AS d, i.project AS p, i.deployment AS dep, sum(i.invocations) AS invocations,
                    sum(i.duration_ms * i.memory_mb) / 1024 / 1000 AS gb_s,
-                   ${tunnel ? 'sum(i.tunnel_bytes_out)' : '0'} AS hop_out, ${tunnel ? 'sum(i.tunnel_bytes_in)' : '0'} AS hop_in
+                   ${tunnel ? `sumIf(i.tunnel_bytes_out, ${near(ledger)})` : '0'} AS hop_out, ${tunnel ? `sumIf(i.tunnel_bytes_in, ${near(ledger)})` : '0'} AS hop_in
             FROM forkrail.invocations_1h AS i
             WHERE i.hour >= fromUnixTimestamp64Milli({from:Int64}, 'UTC') AND i.hour < fromUnixTimestamp64Milli({to:Int64}, 'UTC')
             GROUP BY d, p, dep)
   SELECT if(req.p != '', req.d, inv.d) AS day, if(req.p != '', req.p, inv.p) AS project, if(req.p != '', req.dep, inv.dep) AS deployment,
-         req.requests AS requests, req.bytes_out AS bytes_out, req.bytes_in AS bytes_in,
+         req.requests AS requests, req.bytes_out AS bytes_out, req.out_before AS out_before, req.bytes_in AS bytes_in,
          inv.invocations AS invocations, inv.gb_s AS gb_s,
          req.hop_bodies AS hop_bodies, inv.hop_out AS hop_out, inv.hop_in AS hop_in
   FROM req FULL OUTER JOIN inv ON req.d = inv.d AND req.p = inv.p AND req.dep = inv.dep
@@ -1215,18 +1233,32 @@ const HOURLY_SQL = `SELECT toUnixTimestamp(toStartOfHour(r.minute)) * 1000 AS t,
   WHERE r.minute >= fromUnixTimestamp64Milli({from:Int64}, 'UTC') AND r.minute < fromUnixTimestamp64Milli({to:Int64}, 'UTC') AND r.entry = 'https'
   GROUP BY t`
 
+/** When the routers' ledger of every cost (`usage_1h`) began, and the CDN's first log line in it; null for what isn't there. */
+const ledgerStart = cached(10 * 60_000, async (): Promise<{ from: number | null; cdn: number | null }> => {
+  const [r] = await query<{ t: number; cdn: number }>(
+    `SELECT toUnixTimestamp(min(u.hour)) * 1000 AS t, toUnixTimestamp(minIf(u.hour, u.meter = 'edge_log_lines')) * 1000 AS cdn FROM forkrail.usage_1h AS u`,
+  )
+  return { from: Number(r?.t) || null, cdn: Number(r?.cdn) || null }
+})
+/** Later than any request: nothing is the ledger's to count. */
+const NEVER = Date.UTC(2100, 0, 1)
+
+/** What the ledger has that the other readings don't (lib/ledger.ts). */
+const LEDGER_SQL = `SELECT toString(toDate(u.hour)) AS day, u.project AS project, u.deployment AS deployment, u.region AS region, u.meter AS meter,
+         toFloat64(sum(u.quantity)) AS quantity, toFloat64(sum(u.cost_n)) / 1e9 AS usd
+  FROM forkrail.usage_1h AS u
+  WHERE u.hour >= fromUnixTimestamp64Milli({from:Int64}, 'UTC') AND u.hour < fromUnixTimestamp64Milli({to:Int64}, 'UTC')
+    AND u.meter NOT IN ('fn_mb_ms', 'fn_requests', 'ingress_bytes', 'tunnel_bytes', 'builds')
+  GROUP BY day, project, deployment, region, meter`
+
 /**
- * The same requests with a worker each, as functions are usually billed.
+ * The same requests with a worker each, as functions are usually billed: only
+ * those a function answered, for as long as each had its worker. Files, kept
+ * pages and what the firewall stopped need no function either way.
  */
-const ALONE_SQL = `SELECT r.project AS project, r.d AS deployment, sum(greatest(toInt64(r.t_ms) - toInt64(r.q_ms), 0) * m.mb) / 1024 / 1000 AS gb_s, sum(r.n) AS requests
-  FROM (SELECT project, deployment AS d, sum(total_ms) AS t_ms, sum(queue_ms) AS q_ms, sum(requests) AS n
-        FROM forkrail.requests_1m
-        WHERE minute >= fromUnixTimestamp64Milli({from:Int64}, 'UTC') AND minute < fromUnixTimestamp64Milli({to:Int64}, 'UTC')
-        GROUP BY project, d) AS r
-  INNER JOIN (SELECT deployment AS d, max(memory_mb) AS mb
-              FROM forkrail.invocations_1h
-              WHERE hour >= fromUnixTimestamp64Milli({from:Int64}, 'UTC') AND hour < fromUnixTimestamp64Milli({to:Int64}, 'UTC')
-              GROUP BY d) AS m ON m.d = r.d
+const ALONE_SQL = `SELECT q.project AS project, q.deployment AS deployment, sum(toFloat64(ifNull(q.worker_ms, 0)) * q.memory_mb) / 1024 / 1000 AS gb_s, count() AS requests
+  FROM forkrail.requests AS q
+  WHERE q.time >= fromUnixTimestamp64Milli({from:Int64}, 'UTC') AND q.time < fromUnixTimestamp64Milli({to:Int64}, 'UTC') AND q.worker_ms IS NOT NULL AND q.memory_mb > 0
   GROUP BY project, deployment`
 
 async function imagesAndCache(from: number, to: number) {
@@ -1256,6 +1288,8 @@ type Metered = UsageRow & {
   env: 'production' | 'preview'
   /** Bytes sent to callers: the bodies, and this row's share of the headers, encryption and connections around them. */
   wire_out: number
+  /** The same, only from before the ledger began. */
+  wire_before: number
   /** Its share of what the global network billed that day. */
   net_bytes: number
   net_usd: number
@@ -1265,12 +1299,21 @@ type Metered = UsageRow & {
 const MEASURE: Record<string, (u: Metered, price: number) => { quantity: number; usd: number }> = {
   duration: (u, price) => ({ quantity: u.gb_s / 3600, usd: (u.gb_s / 3600) * price }),
   invocations: (u, price) => ({ quantity: u.invocations, usd: u.invocations * price }),
-  transfer: (u, price) => ({ quantity: u.wire_out / GB, usd: (u.wire_out / GB) * price }),
+  transfer: (u) => ({ quantity: u.wire_before / GB, usd: (u.wire_before / GB) * egressGb(HOME_REGION) }),
   'network-transfer': (u) => ({ quantity: u.net_bytes / GB, usd: u.net_usd }),
   'origin-transfer': (u, price) => ({ quantity: (u.hop_bodies + u.hop_out + u.hop_in) / GB, usd: ((u.hop_bodies + u.hop_out + u.hop_in) / GB) * price }),
 }
 
 const perGb = (v: number) => `$${Number.isInteger(Math.round(v * 1e6) / 1e4) ? v.toFixed(2) : Number(v.toFixed(4))} per GB`
+
+/** One question to the account's bill (server/account-use.ts). */
+const BILL_QUESTION = 0.01
+
+/** A background part's amount: "648,000 requests". */
+function backgroundWords(unit: BackgroundPart['unit'], n: number) {
+  if (unit === 'gb') return n >= 0.1 ? `${n.toFixed(1)} GB` : `${(n * 1024).toFixed(1)} MB`
+  return `${Math.round(n).toLocaleString('en-US')} ${unit}`
+}
 
 const round6 = (v: number) => (v === 0 ? 0 : Math.round(v * 1e6) / 1e6)
 
@@ -1278,10 +1321,13 @@ export async function usage(now: number, filter?: UsageQuery): Promise<Usage> {
   const w = resolveUsageWindow(filter, now)
   const { from, to, days, daysInMonth, isCurrentMonth, complete } = w
 
-  const [grid, hourly, alone, targets, fixed, network, kept, own, db, pics, bill] = await Promise.all([
+  // A database from before the ledger has none of it: the items it alone counts are left out.
+  const ledger = await ledgerStart().catch(() => ({ from: null, cdn: null }))
+  const ledgerFrom = ledger.from ?? NEVER
+  const [grid, hourly, alone, targets, running, network, kept, own, db, pics, bill, questions, spent, ground] = await Promise.all([
     hasTunnelColumns()
       .catch(() => false)
-      .then((tunnel) => query<UsageRow>(usageSql(tunnel), { from, to })),
+      .then((tunnel) => query<UsageRow>(usageSql(tunnel, ledger.from !== null), { from, to, ledger_from: ledgerFrom })),
     query<{ t: number; bytes_out: number }>(HOURLY_SQL, { from, to }),
     query<{ project: string; deployment: string; gb_s: number; requests: number }>(ALONE_SQL, { from, to }).catch(() => []),
     deploymentTargets().catch(() => new Map<string, string>()),
@@ -1292,18 +1338,52 @@ export async function usage(now: number, filter?: UsageQuery): Promise<Usage> {
     databaseUse(from, to).catch(() => null),
     imagesAndCache(from, to).catch(() => null),
     accountUse(from, to).catch(() => null),
+    billQuestions(from, to).catch(() => new Map<number, number>()),
+    ledgerFrom < to ? query<{ day: string; project: string; deployment: string; region: string; meter: string; quantity: number; usd: number }>(LEDGER_SQL, { from, to }) : [],
+    background(from, to).catch(() => []),
   ])
 
   const envOf = (deployment: string): 'production' | 'preview' => (targets.get(deployment) === 'preview' ? 'preview' : 'production')
 
+  // What only the ledger has. It prices what goes out with the global network's part, which is counted by itself: here it's
+  // the region's own price. x86 time is in the function log at the usual price: here it's what it costs over that.
+  const ledgerRows = spent.map((r) => ({
+    day: Math.round((Date.parse(`${r.day}T00:00:00Z`) - from) / DAY),
+    project: r.project,
+    env: envOf(r.deployment),
+    // (Routers before 0.4.0 left their own region out.)
+    region: r.region || HOME_REGION,
+    meter: r.meter,
+    quantity: r.quantity,
+    usd:
+      r.meter === 'egress_bytes'
+        ? (r.quantity / GB) * egressGb(r.region || HOME_REGION)
+        : r.meter === 'fn_x86_mb_ms'
+          ? (r.quantity / 1024 / 1000) * (X86_GB_SECOND - ARM_GB_SECOND)
+          : r.usd,
+  }))
+  const copies = (kept?.regions ?? []).flatMap((r) =>
+    [...(r.copied ?? [])].flatMap(([t, by]) =>
+      [...by].map(([project, quantity]) => ({ day: Math.round((t - from) / DAY), project, env: 'production' as const, meter: 'region_copies', quantity, usd: (quantity / GB) * betweenGb(HOME_REGION) })),
+    ),
+  )
+  const fromLedger = ledgerItems([...ledgerRows, ...copies] satisfies LedgerRow[], days.length)
+
+  // What's fixed; with a CDN in front, its live log stream too, there from its first line.
+  const cdnLines = ledgerRows.some((r) => r.meter === 'edge_log_lines')
+  const fixed = running && cdnLines ? [...running, logStreamPart(ledger.cdn ?? from, daysInMonth)] : running
+
   // What the network counted beyond the bodies, and what the global network billed, by day.
   const bodies = new Map(hourly.map((h) => [h.t, h.bytes_out ?? 0]))
   const extra = new Map<number, number>()
+  const extraBefore = new Map<number, number>()
   const billed = new Map<number, { bytes: number; usd: number }>()
   for (const h of network.traffic?.hours ?? []) {
     if (h.t < from || h.t >= to) continue
     const t = Math.floor(h.t / DAY) * DAY
-    extra.set(t, (extra.get(t) ?? 0) + Math.max(0, h.out - (bodies.get(h.t) ?? 0)))
+    const around = Math.max(0, h.out - (bodies.get(h.t) ?? 0))
+    extra.set(t, (extra.get(t) ?? 0) + around)
+    if (h.t < ledgerFrom) extraBefore.set(t, (extraBefore.get(t) ?? 0) + around)
     const b = billed.get(t) ?? { bytes: 0, usd: 0 }
     billed.set(t, { bytes: b.bytes + h.billed, usd: b.usd + h.usd })
   }
@@ -1322,7 +1402,9 @@ export async function usage(now: number, filter?: UsageQuery): Promise<Usage> {
     hop_bodies: r.hop_bodies ?? 0,
     hop_out: r.hop_out ?? 0,
     hop_in: r.hop_in ?? 0,
+    out_before: r.out_before ?? 0,
     wire_out: r.bytes_out ?? 0,
+    wire_before: r.out_before ?? 0,
     net_bytes: 0,
     net_usd: 0,
   }))
@@ -1330,7 +1412,11 @@ export async function usage(now: number, filter?: UsageQuery): Promise<Usage> {
   for (const r of allRows) byDay.set(r.t, [...(byDay.get(r.t) ?? []), r])
   for (const [t, list] of byDay) {
     const requests = list.reduce((a, r) => a + r.requests, 0)
-    if (requests > 0) for (const r of list) r.wire_out += ((extra.get(t) ?? 0) * r.requests) / requests
+    if (requests > 0)
+      for (const r of list) {
+        r.wire_out += ((extra.get(t) ?? 0) * r.requests) / requests
+        r.wire_before += ((extraBefore.get(t) ?? 0) * r.requests) / requests
+      }
     const wire = list.reduce((a, r) => a + r.wire_out, 0)
     const b = billed.get(t)
     for (const r of list) {
@@ -1377,6 +1463,18 @@ export async function usage(now: number, filter?: UsageQuery): Promise<Usage> {
     totalByProject.set(r.project, (totalByProject.get(r.project) ?? 0) + u)
   }
 
+  for (const [key, item] of fromLedger)
+    for (const s of item.slices) {
+      let u = 0
+      s.daily.forEach((usd, k) => {
+        addSlice(s.project, s.env, key, k, s.dailyQuantity[k], usd)
+        u += usd
+      })
+      const by = s.env === 'preview' ? prevByProject : prodByProject
+      by.set(s.project, (by.get(s.project) ?? 0) + u)
+      totalByProject.set(s.project, (totalByProject.get(s.project) ?? 0) + u)
+    }
+
   const picRows = pics?.rows ?? []
   const imgPrice = priceByKey.get('images') ?? 0
   for (const r of picRows) {
@@ -1398,6 +1496,7 @@ export async function usage(now: number, filter?: UsageQuery): Promise<Usage> {
   const since = byDay.size ? Math.max(from, Math.min(...byDay.keys())) : from
   const part = (t: number, start = since) => Math.max(0, Math.min(1, (Math.min(to, t + DAY) - Math.max(t, start, since)) / DAY))
   const total = (list: number[]) => list.reduce((a, b) => a + b, 0)
+  const quiet = db ? [...ground, keyRequests(new Map(days.map((t) => [t, 24 * part(t, db.createdAt)])))] : ground
 
   let sharedFixedUsd = 0
   const items: UsageItem[] = USAGE_ITEMS.flatMap(({ price, ...spec }) => {
@@ -1451,8 +1550,8 @@ export async function usage(now: number, filter?: UsageQuery): Promise<Usage> {
         }
         const label = `Kept in ${r.region}`
         const rate = `${perGb(r.perGb)} a month`
-        if (!r.kinds.length) return [{ label, detail: 'Everything kept there', rate, quantity: there / GB, usd }]
-        return r.kinds.map((k) => ({ label, detail: `${k.kind}, ${k.files.toLocaleString('en-US')} ${k.files === 1 ? 'file' : 'files'}`, rate, quantity: k.bytes / GB, usd: there > 0 ? (usd * k.bytes) / there : 0 }))
+        if (!r.kinds.length) return [{ label, detail: r.only ?? 'Everything kept there', rate, quantity: there / GB, usd }]
+        return r.kinds.map((k) => ({ label, detail: k.files === null ? k.kind : `${k.kind}, ${k.files.toLocaleString('en-US')} ${k.files === 1 ? 'file' : 'files'}`, rate, quantity: k.bytes / GB, usd: there > 0 ? (usd * k.bytes) / there : 0 }))
       })
       if (kept.images.length)
         parts.push({
@@ -1494,6 +1593,26 @@ export async function usage(now: number, filter?: UsageQuery): Promise<Usage> {
         { label: 'Backups', detail: 'Any second of the last 35 days can be restored', rate: `${perGb(BACKUP_GB_MONTH)} a month`, quantity: gb, usd: share(BACKUP_GB_MONTH) },
       ]
       return [{ ...spec, quantity: gb, usd, daily, dailyQuantity, projects: [], parts }]
+    }
+    if (spec.key === 'running') {
+      // Reading the account's bill for the free use and the tax. Before 0.4.0 the questions weren't counted: two a day, then.
+      const counted = Math.min(...questions.keys())
+      const asked = new Map(
+        [...(bill?.days ?? []).filter((d) => d.day < counted).map((d) => [d.day, 2] as const), ...questions].map(([day, n]) => [day, { quantity: n, usd: n * BILL_QUESTION }]),
+      )
+      const list = [...quiet, ...(asked.size ? [{ label: 'Reading your bill', detail: 'For the free use and the tax on this page, once a day', rate: '$0.01 a question', unit: 'requests' as const, days: asked }] : [])]
+      const at = (p: (typeof list)[number], t: number) => (t >= since ? p.days.get(t) : undefined)
+      // And anything the ledger counts that this page has no item for.
+      const more = fromLedger.get(spec.key)
+      const daily = days.map((t, k) => total(list.map((p) => at(p, t)?.usd ?? 0)) + (more?.daily[k] ?? 0))
+      const usd = total(daily)
+      if (usd <= 0) return []
+      sharedFixedUsd += usd
+      const parts = list.map((p) => {
+        const quantity = total(days.map((t) => at(p, t)?.quantity ?? 0))
+        return { label: p.label, detail: p.detail, rate: p.rate, quantity: 0, used: backgroundWords(p.unit, quantity), usd: total(days.map((t) => at(p, t)?.usd ?? 0)) }
+      })
+      return [{ ...spec, quantity: 0, usd, daily, dailyQuantity: days.map(() => 0), projects: [], parts: [...parts, ...(more?.parts ?? [])] }]
     }
     if (spec.key === 'cache-reads' || spec.key === 'cache-writes' || spec.key === 'image-cache-reads') {
       if (!pics || (spec.key === 'cache-writes' && !pics.detailed)) return []
@@ -1559,11 +1678,18 @@ export async function usage(now: number, filter?: UsageQuery): Promise<Usage> {
       })
       return [{ ...spec, quantity: total(dailyQuantity), usd: total(daily), daily, dailyQuantity, projects: [], parts }]
     }
-    const of = MEASURE[spec.key]
+    // From the logs, from the ledger, or from both, each for its own hours.
+    const of = MEASURE[spec.key] as (typeof MEASURE)[string] | undefined
+    const counted = fromLedger.get(spec.key)
+    if (!of && !counted) return []
     const perProject = new Map<string, { quantity: number; usd: number }>()
-    const dailyQuantity = days.map(() => 0)
-    const daily = days.map(() => 0)
-    for (const r of allRows) {
+    const dailyQuantity = days.map((_, k) => counted?.dailyQuantity[k] ?? 0)
+    const daily = days.map((_, k) => counted?.daily[k] ?? 0)
+    for (const s of counted?.slices ?? []) {
+      const p = perProject.get(s.project) ?? { quantity: 0, usd: 0 }
+      perProject.set(s.project, { quantity: p.quantity + total(s.dailyQuantity), usd: p.usd + total(s.daily) })
+    }
+    if (of) for (const r of allRows) {
       const m = of(r, price)
       const p = perProject.get(r.project) ?? { quantity: 0, usd: 0 }
       perProject.set(r.project, { quantity: p.quantity + m.quantity, usd: p.usd + m.usd })
@@ -1575,15 +1701,29 @@ export async function usage(now: number, filter?: UsageQuery): Promise<Usage> {
     }
     const projects = [...perProject]
       .map(([project, m]) => ({ project, ...m }))
-      .filter((p) => p.quantity > 0)
+      .filter((p) => p.quantity > 0 || p.usd > 0)
       .sort((a, b) => b.usd - a.usd)
-    const item: UsageItem = { ...spec, quantity: total(projects.map((p) => p.quantity)), usd: total(projects.map((p) => p.usd)), daily, dailyQuantity, projects }
-    if (spec.key === 'transfer' && network.traffic) {
-      const body = total(allRows.map((r) => r.bytes_out)) / GB
-      item.parts = [
-        { label: 'Response bodies', detail: 'What your functions and static files answered with', rate: perGb(price), quantity: body, usd: body * price },
-        { label: 'Headers, encryption and connections', detail: 'What the network carried around them', rate: perGb(price), quantity: item.quantity - body, usd: (item.quantity - body) * price },
-      ]
+    // The days' sums, not the projects': some of it may be nobody's in particular (an address with no project).
+    const item: UsageItem = { ...spec, quantity: total(dailyQuantity), usd: total(daily), daily, dailyQuantity, projects }
+    if (!of) {
+      item.parts = counted?.parts
+      return [item]
+    }
+    if (spec.key === 'transfer') {
+      const regions = new Map<string, number>()
+      const files = new Map<string, number>()
+      for (const r of ledgerRows) {
+        if (r.meter !== 'egress_bytes' || r.day < 0 || r.day >= days.length) continue
+        const of = r.project.startsWith(FILES) ? files : regions
+        of.set(r.region, (of.get(r.region) ?? 0) + r.quantity / GB)
+      }
+      const before = total(allRows.map((r) => r.wire_before)) / GB
+      if (regions.size + files.size > 0)
+        item.parts = [
+          ...[...regions].sort((a, b) => b[1] - a[1]).map(([region, quantity]) => ({ label: `From ${region}`, rate: perGb(egressGb(region)), quantity, usd: quantity * egressGb(region) })),
+          ...[...files].sort((a, b) => b[1] - a[1]).map(([region, quantity]) => ({ label: 'Files your apps store', detail: `From ${region}`, rate: perGb(egressGb(region)), quantity, usd: quantity * egressGb(region) })),
+          ...(before > 0 ? [{ label: 'Before the routers counted it', detail: 'From the request logs', rate: perGb(egressGb(HOME_REGION)), quantity: before, usd: before * egressGb(HOME_REGION) }] : []),
+        ]
     }
     if (spec.key === 'origin-transfer') {
       const [out, back, bodies] = [total(allRows.map((r) => r.hop_out)) / GB, total(allRows.map((r) => r.hop_in)) / GB, total(allRows.map((r) => r.hop_bodies)) / GB]
@@ -1620,8 +1760,8 @@ export async function usage(now: number, filter?: UsageQuery): Promise<Usage> {
   }))
   const compare = (key: string, quantity: number) => {
     const item = items.find((i) => i.key === key)
-    const price = USAGE_ITEMS.find((i) => i.key === key)?.price ?? 0
-    if (item && item.usd > 0 && quantity > 0) item.alone = { quantity, usd: quantity * price }
+    // At what the item's own use cost on average, so both are at the same mix of processors.
+    if (item && item.usd > 0 && item.quantity > 0 && quantity > 0) item.alone = { quantity, usd: quantity * (item.usd / item.quantity) }
   }
   compare('duration', total(aloneSlices.map((a) => a.durationGbHours)))
   compare('invocations', total(aloneSlices.map((a) => a.invocations)))
@@ -1685,7 +1825,7 @@ export async function usage(now: number, filter?: UsageQuery): Promise<Usage> {
   }
   metered('function-time', ['duration', 'builds'])
   metered('invocations', ['invocations'])
-  metered('transfer', ['transfer'])
+  metered('transfer', ['transfer', 'function-transfer'])
   for (const p of fixed ?? []) {
     if (!p.free) continue
     const { key, perMonth, price } = p.free
@@ -1697,6 +1837,19 @@ export async function usage(now: number, filter?: UsageQuery): Promise<Usage> {
       costs[d] += q * price
     })
   }
+  // The ledger's own, and the background's, each by the allowance it draws on.
+  const draw = (allowance: string, item: string, d: number, quantity: number, usd: number) => {
+    if (d < 0 || d >= days.length || quantity <= 0) return
+    const meter = (meters[allowance] ??= { mine: days.map(() => 0), costs: {} })
+    meter.mine[d] += quantity
+    const costs = (meter.costs[item] ??= days.map(() => 0))
+    costs[d] += usd
+  }
+  for (const r of ledgerRows) {
+    const f = LEDGER_FREE[r.meter]
+    if (f) draw(f.allowance, f.item, r.day, r.quantity * f.per, r.usd)
+  }
+  for (const p of quiet) if (p.free) for (const [t, d] of p.days) if (t >= since) draw(p.free, 'running', Math.round((t - from) / DAY), d.quantity, d.usd)
   if (db) {
     const gbMonths = days.map((t) => ((db.bytes / GB) * part(t, db.createdAt)) / daysInCalendarMonthOf(t))
     meters['database-storage'] = { mine: gbMonths, costs: { 'database-storage': gbMonths.map((q) => q * TABLE_GB_MONTH) } }
@@ -1713,6 +1866,7 @@ export async function usage(now: number, filter?: UsageQuery): Promise<Usage> {
     free,
     freeKnown: !!bill,
     taxRate,
+    accountUsd: w.kind === 'month' && bill?.tax?.usage ? bill.tax.usage : undefined,
     isCurrentMonth,
     complete,
     env: 'all',

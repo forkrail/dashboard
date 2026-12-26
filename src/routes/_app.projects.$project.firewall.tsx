@@ -1,5 +1,5 @@
 import { Outlet, createFileRoute } from '@tanstack/react-router'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery } from '#/lib/react-query'
 
 import { Page, PageHeader } from '#/components/common'
 import { AttackModeButton, FIREWALL_DESCRIPTION, FirewallTabs } from '#/components/firewall-section'

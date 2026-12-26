@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { createFileRoute, Link } from '@tanstack/react-router'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '#/lib/react-query'
 import { Check, Loader2, SquareTerminal, X } from 'lucide-react'
 
 import { Logo } from '#/components/common'
@@ -8,6 +8,7 @@ import { Button } from '#/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '#/components/ui/card'
 import { Input } from '#/components/ui/input'
 import { decideCliLogin, q } from '#/lib/api'
+import { useArmed } from '#/lib/armed'
 
 type Search = { code?: string }
 
@@ -82,6 +83,7 @@ function CliLogin() {
 function Decide({ code }: { code: string }) {
   const client = useQueryClient()
   const { data, isPending, error } = useQuery(q.cliLogin(code))
+  const armed = useArmed()
   const [busy, setBusy] = useState<'yes' | 'no' | null>(null)
   const [done, setDone] = useState<'yes' | 'no' | null>(null)
   const [failed, setFailed] = useState<string | null>(null)
@@ -152,7 +154,7 @@ function Decide({ code }: { code: string }) {
         </p>
       )}
       <div className="flex gap-2">
-        <Button className="flex-1" disabled={busy !== null} onClick={() => decide(true)}>
+        <Button className="flex-1" disabled={busy !== null || !armed} onClick={() => decide(true)}>
           {busy === 'yes' ? <Loader2 className="animate-spin" /> : <Check />}
           Yes, sign it in
         </Button>

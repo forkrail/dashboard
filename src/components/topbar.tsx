@@ -1,6 +1,6 @@
 import { Suspense, useState } from 'react'
 import { Link, useHydrated, useNavigate, useParams, useRouterState } from '@tanstack/react-router'
-import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
+import { useQuery, useSuspenseQuery } from '#/lib/react-query'
 import { ChevronRight, FolderPlus, Globe, Plus, Users, Variable } from 'lucide-react'
 
 import { q } from '#/lib/api'
@@ -14,6 +14,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '#/components/ui/dropdown-menu'
+import { AgentsButton } from './agents-button'
 import { AddDomainDialog, CreateTeamDialog } from './dialogs'
 import { NotificationBell } from './notifications'
 import { DemoTag } from './demo'
@@ -40,6 +41,7 @@ const LABELS: Record<string, string> = {
   usage: 'Usage',
   settings: 'Settings',
   account: 'Account',
+  agents: 'Agents & CLI',
   notifications: 'Notifications',
   demo: 'Demo and recording',
   hosting: 'Hosting',
@@ -128,6 +130,7 @@ export function Topbar() {
           <SamplePill />
         </Suspense>
         <UpdateButton />
+        <AgentsButton />
         <NotificationBell />
         <DropdownMenu>
           <DropdownMenuTrigger asChild>

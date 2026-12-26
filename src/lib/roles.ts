@@ -4,7 +4,7 @@
  * server/roles.ts); this only saves someone a click that would be refused.
  */
 
-import { useQuery } from '@tanstack/react-query'
+import { useQuery } from './react-query'
 
 import { q } from './api'
 import type { Deployment, Member } from './data/types'

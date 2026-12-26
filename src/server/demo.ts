@@ -647,8 +647,8 @@ export function lens(): Promise<Lens> {
  * webhook's signing secret, a bypass secret, a share link): refused while demo
  * values are on, even with changes allowed, since a recording keeps it.
  */
-/** Server functions that swap names themselves, in either direction. */
-const OWN_SWAP = new Set(['fetchDemoAddress'])
+/** Server functions that swap names themselves, in either direction; and an app's sign-in, whose addresses go back to it as it sent them. */
+const OWN_SWAP = new Set(['fetchDemoAddress', 'fetchMcpAsk', 'decideMcpAsk'])
 
 const SHOWS_A_SECRET = new Set(['deployHooksOp', 'createWebhook', 'addBypassSecret', 'createShareLink'])
 

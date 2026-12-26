@@ -7,7 +7,7 @@
  */
 
 import { useState, type ReactNode } from 'react'
-import { keepPreviousData, useQuery, useSuspenseQuery } from '@tanstack/react-query'
+import { keepPreviousData, useQuery, useSuspenseQuery } from '#/lib/react-query'
 import { useHydrated } from '@tanstack/react-router'
 import {
   ArrowDown,

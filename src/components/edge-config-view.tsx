@@ -7,7 +7,8 @@
 
 import { useMemo, useState } from 'react'
 import { Link, useHydrated, useNavigate } from '@tanstack/react-router'
-import { useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
+import { useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
+import { useQuery } from '#/lib/react-query'
 import { Plus, RotateCcw } from 'lucide-react'
 import { toast } from 'sonner'
 

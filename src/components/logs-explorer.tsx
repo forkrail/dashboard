@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useHydrated, Link } from '@tanstack/react-router'
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useQuery } from '#/lib/react-query'
 import { ArrowDownLeft, ArrowRightLeft, Boxes, Braces, CalendarClock, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, CircleDot, Copy, Database, Globe, Image as ImageIcon, Layers, MapPin, Maximize2, Minimize2, GitBranch, Link2, Pin, RefreshCw, Route as RouteIcon, Search, Server, Shapes, SquareFunction, SquareTerminal, Waypoints, X, Zap, type LucideIcon } from 'lucide-react'
 
 import { LOG_RANGES, fetchLines, fetchLogs, packKnown, q, tailLogs, type LogRange, type LogWindow } from '#/lib/api'

@@ -6,20 +6,23 @@
  */
 
 import { useEffect, useState } from 'react'
-import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useQuery, useQueryClient } from '#/lib/react-query'
 import { ExternalLink, GitBranch, Loader2, Lock, Search } from 'lucide-react'
 import { toast } from 'sonner'
 
+import { RootDirectoryInput } from '#/components/folder-picker'
 import { GithubMark } from '#/components/logos'
 import { useProjectName } from '#/components/project-name'
 import { SaveButton, SettingCard } from '#/components/settings'
 import { Button } from '#/components/ui/button'
+import { Checkbox } from '#/components/ui/checkbox'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '#/components/ui/dialog'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '#/components/ui/input-group'
 import { Skeleton } from '#/components/ui/skeleton'
 import { connectGitRepo, disconnectGitRepo, q } from '#/lib/api'
 import type { GitLink, GitRepo, GitRepos } from '#/lib/data/types'
 import { ago } from '#/lib/format'
+import { cleanFolder } from '#/lib/git'
 import { changesProjects, membersOnly, useRole } from '#/lib/roles'
 
 const Code = ({ children }: { children: string }) => <code className="rounded-md bg-muted px-1 py-0.5 font-mono text-xs text-foreground">{children}</code>
@@ -156,6 +159,7 @@ export function RepoList({
   onConnect,
   label = 'Connect',
   busy = 'Connecting…',
+  limit,
 }: {
   data: GitRepos
   query: string
@@ -163,8 +167,11 @@ export function RepoList({
   onConnect: (repo: GitRepo) => void
   label?: string
   busy?: string
+  /** At most this many, the most recently pushed (a short list in a small card). */
+  limit?: number
 }) {
   const now = Date.now()
+  const repos = limit === undefined ? data.repos : data.repos.slice(0, limit)
   if (!data.repos.length) {
     return (
       <p className="mt-3 rounded-xl border border-dashed px-4 py-6 text-center text-sm text-muted-foreground">
@@ -175,7 +182,7 @@ export function RepoList({
   return (
     <>
       <ul className="mt-3 max-h-80 divide-y overflow-y-auto rounded-xl border">
-        {data.repos.map((repo) => {
+        {repos.map((repo) => {
           const [owner, name] = repo.fullName.split('/')
           return (
             <li key={repo.id} className="flex items-center gap-3 px-4 py-2.5">
@@ -208,9 +215,9 @@ export function RepoList({
           )
         })}
       </ul>
-      {data.total > data.repos.length && (
+      {data.total > repos.length && (
         <p className="mt-2 text-xs text-muted-foreground">
-          The {data.repos.length} most recently pushed of {data.total}. Search to find the others.
+          The {repos.length} most recently pushed of {data.total}. Search to find the others.
         </p>
       )}
     </>
@@ -248,7 +255,7 @@ function Connected({ project, git, now }: { project: string; git: GitLink; now: 
   const saveBranch = async () => {
     setSaving(true)
     try {
-      const r = await connectGitRepo({ data: { project, repo: git.repo, branch: wanted, root: git.root ?? undefined } })
+      const r = await connectGitRepo({ data: { project, repo: git.repo, branch: wanted, root: git.root ?? undefined, workspace: git.workspace } })
       if (!r.ok) {
         toast.error("The production branch wasn't saved", { description: r.error, duration: 15_000 })
         return
@@ -360,18 +367,27 @@ function Connected({ project, git, now }: { project: string; git: GitLink; now: 
 
 /* ── the root directory ──────────────────────────────────────── */
 
-/** The folder of the repository that holds the project: part of its Git connection. */
+/**
+ * The folder of the repository that holds the project, and whether its builds
+ * get the rest of the repository too (a monorepo's lockfile and shared
+ * packages): part of its Git connection.
+ */
 export function RootDirectoryCard({ project, git }: { project: string; git: GitLink | null }) {
   const changed = useChanged(project)
   const [root, setRoot] = useState(git?.root ?? '')
+  const [workspace, setWorkspace] = useState(git?.workspace ?? false)
+  const may = changesProjects(useRole())
   const [saving, setSaving] = useState(false)
-  const wanted = root.trim().replace(/^\.?\/+/, '').replace(/\/+$/, '')
+  const wanted = cleanFolder(root)
+  // Only with a root directory: the repository's top has nothing outside it.
+  const wantedWorkspace = !!wanted && workspace
+  const dirty = !!git && (wanted !== (git.root ?? '') || wantedWorkspace !== git.workspace)
 
   const save = async () => {
     if (!git) return
     setSaving(true)
     try {
-      const r = await connectGitRepo({ data: { project, repo: git.repo, branch: git.branch, root: wanted } })
+      const r = await connectGitRepo({ data: { project, repo: git.repo, branch: git.branch, root: wanted, workspace: wantedWorkspace } })
       if (!r.ok) {
         toast.error("The root directory wasn't saved", { description: r.error, duration: 15_000 })
         return
@@ -390,12 +406,30 @@ export function RootDirectoryCard({ project, git }: { project: string; git: GitL
       title="Root directory"
       description="The folder inside the repository that holds this project. Leave it empty when that's the repository's top."
       hint={git ? `Used for pushes to ${git.repo}. The CLI deploys the folder it's given.` : "For deploys from Git: connect a repository below first. The CLI deploys the folder it's given."}
-      action={git ? <SaveButton dirty={wanted !== (git.root ?? '')} busy={saving} onClick={() => void save()} /> : undefined}
+      action={git ? <SaveButton dirty={dirty} busy={saving} onClick={() => void save()} /> : undefined}
     >
-      <InputGroup className="max-w-sm">
-        <InputGroupAddon>./</InputGroupAddon>
-        <InputGroupInput value={root} onChange={(e) => setRoot(e.target.value)} disabled={!git} placeholder="apps/web" className="font-mono text-xs" aria-label="Root directory" autoComplete="off" spellCheck={false} />
-      </InputGroup>
+      <RootDirectoryInput value={root} onChange={setRoot} disabled={!git} repo={may ? git?.repo : undefined} branch={git?.branch ?? ''} className="max-w-sm" />
+      {git && wanted && <WorkspaceCheckbox id="root-workspace" checked={workspace} onChange={setWorkspace} />}
     </SettingCard>
+  )
+}
+
+/**
+ * "Include files outside the root directory": the whole repository goes to the
+ * build, which still runs in the root directory and publishes only it.
+ */
+export function WorkspaceCheckbox({ id, checked, onChange, disabled, className = 'mt-3' }: { id: string; checked: boolean; onChange: (checked: boolean) => void; disabled?: boolean; className?: string }) {
+  return (
+    <div className={`flex items-start gap-2.5 ${className}`}>
+      <Checkbox id={id} checked={checked} onCheckedChange={(v) => onChange(v === true)} disabled={disabled} className="mt-0.5" aria-describedby={`${id}-hint`} />
+      <div className="grid gap-0.5">
+        <label htmlFor={id} className="text-sm">
+          Include files outside the root directory in the build
+        </label>
+        <p id={`${id}-hint`} className="text-xs text-muted-foreground">
+          For a monorepo: its lockfile and shared packages. Only the root directory is published.
+        </p>
+      </div>
+    </div>
   )
 }

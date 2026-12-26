@@ -49,6 +49,7 @@ export const GET_STARTED_PAGES: DocPage[] = [
             rows: [
               ['[Git deploys](/docs/deploy-from-github)', 'Every push builds. Branches get preview URLs, the production branch goes live, pull requests get a status comment.'],
               ['[CLI deploys](/docs/deploy)', '`forkrail deploy` uploads a folder and builds it in your account. `--prod` ships it.'],
+              ['[Coding agents](/docs/agents)', 'Claude Code, Codex and Cursor deploy, read logs and roll back through `forkrail mcp`, as you and within your budget.'],
               ['[Instant rollback](/docs/deployments-and-rollbacks)', 'Every deployment keeps its own URL and Lambda version. Rolling back moves production in about five seconds, with no rebuild.'],
               ['[Frameworks](/docs/frameworks)', 'SvelteKit, Astro, Nuxt, TanStack Start, React Router, Remix, static sites, and Next.js.'],
               ['[APIs](/docs/languages)', 'Python (FastAPI, Flask, Django), Node.js (Express, Hono, Fastify, NestJS), Go and Rust.'],
@@ -617,7 +618,7 @@ export const GET_STARTED_PAGES: DocPage[] = [
               ['Function time (Lambda, arm64)', '$0.0000133334 per GB-second', 'Billed for the memory you set, from start to finish of each invocation. With concurrent compute, requests that overlap share one invocation.'],
               ['Function invocations', '$0.20 per million', 'One per worker start, not per request, when requests share a worker.'],
               ['Data to visitors', '$0.09 per GB', 'EC2 data transfer out, first 10 TB a month. Global Accelerator adds $0.015/GB in North America and Europe when you run more than one router region.'],
-              ['Router to workers', '$0.01 per GB each way', '$0.02 per GB between regions.'],
+              ['Router to workers', '$0.01 per GB each way', 'From $0.02 per GB between regions.'],
               ['Static files', 'S3 storage and requests', 'About $0.023 per GB-month, $0.0004 per 1,000 reads. Files in a router’s memory cost nothing to serve.'],
               ['Builds', 'Lambda time', 'The builder’s memory (4 GB, or 8 GB for large builds) for as long as each build runs.'],
               ['Image Optimization', 'Lambda time and S3', 'About $0.011 per 1,000 WebP resizes. Each image is resized once and kept.'],
@@ -836,7 +837,7 @@ export const GET_STARTED_PAGES: DocPage[] = [
               '**Sign-in other than GitHub** for the dashboard.',
               '**Cache tag invalidation** of optimized images by source image.',
               '**Functions over 250 MB** unzipped (Lambda’s limit; container images aren’t supported yet).',
-              '**Vercel services that use OIDC** (AI Gateway without a key, Blob without a token, Queues, Sandbox without a token). See [Moving from Vercel](/docs/moving-from-vercel#vercel-only-services).',
+              '**Vercel services that use OIDC** (AI Gateway without a key, Sandbox without a token). See [Moving from Vercel](/docs/moving-from-vercel#vercel-only-services).',
             ],
           },
           {

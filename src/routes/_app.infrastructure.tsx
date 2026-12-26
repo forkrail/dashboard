@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { Link, createFileRoute } from '@tanstack/react-router'
-import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
+import { useQuery, useSuspenseQuery } from '#/lib/react-query'
 import { Activity, Gauge, LayoutGrid } from 'lucide-react'
 
 import { Lines } from '#/components/charts'

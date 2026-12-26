@@ -1,5 +1,5 @@
 /*
- * The two parts of the bill that the request logs can't tell us.
+ * The parts of the bill that the request logs can't tell us.
  *
  * What's fixed: each machine, its disk and its public address, and the
  * accelerator with its two addresses, priced from what is running (fleet.ts)
@@ -10,17 +10,18 @@
  * the headers, the encryption and every connection's handshake, and that is
  * what's billed.
  *
- * Prices are AWS's price list as read in November 2026 (on demand, Linux).
+ * Prices are AWS's price list as read in November 2026 (on demand, Linux);
+ * those that differ by region are in prices.ts.
  */
 
 import { CloudWatchClient, DescribeAlarmsCommand, GetMetricStatisticsCommand, ListMetricsCommand } from '@aws-sdk/client-cloudwatch'
 import { DescribeTableCommand, DynamoDBClient } from '@aws-sdk/client-dynamodb'
-import { KMSClient, ListAliasesCommand } from '@aws-sdk/client-kms'
 import { GetFunctionConfigurationCommand, LambdaClient } from '@aws-sdk/client-lambda'
 import { GetHealthCheckCommand, Route53Client } from '@aws-sdk/client-route-53'
 
 import { HOME_REGION, cachedBy, client } from './aws.ts'
-import { accelerator, machines, regions } from './fleet.ts'
+import { accelerator, machines, ownKeys } from './fleet.ts'
+import { ARM_GB_SECOND, diskGbMonth, dollars, keyVersions, machineHour } from './prices.ts'
 import { storeConfig } from './state-table.ts'
 import { table as webTable } from './web-table.ts'
 
@@ -29,56 +30,9 @@ const GB = 1_073_741_824
 
 /* ── prices ──────────────────────────────────────────────────── */
 
-/** A t4g.small's hour by region; the family's other sizes are multiples of it. */
-const SMALL_HOUR: Record<string, number> = {
-  'us-east-1': 0.0168,
-  'us-east-2': 0.0168,
-  'us-west-1': 0.02,
-  'us-west-2': 0.0168,
-  'ca-central-1': 0.0184,
-  'eu-central-1': 0.0192,
-  'eu-west-1': 0.0184,
-  'eu-west-2': 0.0188,
-  'ap-south-1': 0.0112,
-  'ap-southeast-1': 0.0212,
-  'ap-southeast-2': 0.0212,
-  'ap-northeast-1': 0.0216,
-  'sa-east-1': 0.0268,
-}
-const SIZE: Record<string, number> = { nano: 0.25, micro: 0.5, small: 1, medium: 2, large: 4, xlarge: 8, '2xlarge': 16 }
-
-/** A gp3 disk's GB for a month, by region. */
-const DISK_GB_MONTH: Record<string, number> = {
-  'us-east-1': 0.08,
-  'us-east-2': 0.08,
-  'us-west-1': 0.096,
-  'us-west-2': 0.08,
-  'ca-central-1': 0.088,
-  'eu-central-1': 0.0952,
-  'eu-west-1': 0.088,
-  'eu-west-2': 0.0928,
-  'ap-south-1': 0.0912,
-  'ap-southeast-1': 0.096,
-  'ap-southeast-2': 0.096,
-  'ap-northeast-1': 0.096,
-  'sa-east-1': 0.152,
-}
-
-/** A gp3 disk's GB for a month in the region, or null where this table has no figure. */
-export function diskGbMonth(region: string): number | null {
-  return DISK_GB_MONTH[region] ?? null
-}
-
 /** Every public IPv4 address, attached or not, an accelerator's two included. */
 const ADDRESS_HOUR = 0.005
 const ACCELERATOR_HOUR = 0.025
-
-/** A machine's hour, or null for a type or region this table doesn't have. */
-export function machineHour(type: string, region: string): number | null {
-  const [family, size] = type.split('.')
-  const base = SMALL_HOUR[region]
-  return family === 't4g' && base != null && SIZE[size] != null ? base * SIZE[size] : null
-}
 
 /**
  * The accelerator's price per GB, by where the routers are (rows) and where
@@ -120,9 +74,6 @@ function networkSource(region: string) {
   return 'NA'
 }
 
-/** A price: cents when it's whole cents, as many decimals as it needs when it's finer. */
-const dollars = (v: number) => (Number.isInteger(Math.round(v * 1e6) / 1e4) ? `$${v.toFixed(2)}` : `$${Number(v.toFixed(4))}`)
-
 /* ── what's fixed ────────────────────────────────────────────── */
 
 export type FixedPart = {
@@ -158,7 +109,7 @@ async function loadFixedParts(daysInMonth: number): Promise<FixedPart[]> {
       parts.push({ item, label: what, detail: `Machine, ${m.type}`, rate: hour == null ? 'price not known here' : `${dollars(hour)} an hour`, monthly: (hour ?? 0) * hours, since: m.launchedAt, free })
     if (m.ip) parts.push({ item, label: what, detail: `Public address, ${m.ip}`, rate: `${dollars(ADDRESS_HOUR)} an hour`, monthly: ADDRESS_HOUR * hours, since: m.launchedAt })
     if (m.diskGb) {
-      const gb = DISK_GB_MONTH[m.region] ?? DISK_GB_MONTH[HOME_REGION] ?? 0.08
+      const gb = diskGbMonth(m.region) ?? diskGbMonth(HOME_REGION) ?? 0.08
       parts.push({ item, label: what, detail: `Disk, ${m.diskGb} GB`, rate: `${dollars(gb)} per GB a month`, monthly: gb * m.diskGb, since: m.launchedAt })
     }
   }
@@ -171,6 +122,19 @@ async function loadFixedParts(daysInMonth: number): Promise<FixedPart[]> {
 }
 
 const fixedCached = cachedBy(10 * 60_000, (daysInMonth: string) => loadFixedParts(Number(daysInMonth)), 60 * 60_000)
+
+/** The CDN's live log stream, there while the install has a CDN: one shard's hour (crates/common/src/prices.rs `KINESIS_SHARD_HOUR`). */
+const LOG_STREAM_HOUR = 0.015
+export function logStreamPart(since: number, daysInMonth: number): FixedPart {
+  return {
+    item: 'logs',
+    label: 'Live log stream',
+    detail: 'Brings in what the CDN answered itself',
+    rate: `${dollars(LOG_STREAM_HOUR)} an hour`,
+    monthly: LOG_STREAM_HOUR * daysInMonth * 24,
+    since,
+  }
+}
 
 /** Everything that costs the same whatever the traffic, one line each. */
 export function fixedParts(daysInMonth: number): Promise<FixedPart[]> {
@@ -274,13 +238,19 @@ export function networkTraffic(from: number, to?: number) {
 /* ── builds and the dashboard's actions ──────────────────────── */
 
 /** forkrail's own functions: the builder that builds deployments, and the one behind the dashboard's actions. */
-const OWN_FUNCTIONS: [name: string, label: string, detail: string][] = [
+const OWN_FUNCTIONS: [name: string, label: string, detail: string, memoryMb?: number][] = [
   ['forkrail-builder', 'Builds', 'Installing, building and packaging your deployments'],
   // A build that ran out of the builder's memory, and its project's builds after it (builder.yaml `LargeMemorySize`).
   ['forkrail-builder-large', 'Large builds', 'Builds that needed more memory than the builder has'],
   ['forkrail-control', 'Dashboard actions', 'Promote, roll back, redeploy, settings and env vars'],
+  ['forkrail-guard', 'Spend checks', "Watches your budgets every few minutes, and what's running"],
+  ['forkrail-notify', 'Notifications', 'Emails, Slack messages and webhooks about your deployments'],
+  ['forkrail-screenshot', 'Screenshots', "The picture of each deployment's home page"],
+  ['forkrail-cost-tags', 'Cost labels', 'Keeps this install recognizable on your bill'],
+  // Its settings aren't this role's to read, nor its memory: what the install gives it (deploy/install/upgrade.yaml).
+  ['forkrail-upgrade', 'Upgrades', 'Putting a new version in place', 1024],
 ]
-const GB_SECOND = 0.0000133334
+const GB_SECOND = ARM_GB_SECOND
 const INVOCATION = 0.2 / 1e6
 /** Each GB of scratch disk past the first 512 MB, for a second. */
 const SCRATCH_GB_SECOND = 0.0000000309
@@ -313,13 +283,13 @@ async function daily(fn: string, metric: 'Duration' | 'Invocations', from: numbe
 async function loadOwnFunctions(from: number, until?: number): Promise<OwnFunction[]> {
   const lc = client(LambdaClient, HOME_REGION)
   return Promise.all(
-    OWN_FUNCTIONS.map(async ([name, label, detail]) => {
+    OWN_FUNCTIONS.map(async ([name, label, detail, memoryMb = 1024]) => {
       const [conf, ms, runs] = await Promise.all([
         lc.send(new GetFunctionConfigurationCommand({ FunctionName: name })).catch(() => null),
         daily(name, 'Duration', from, until),
         daily(name, 'Invocations', from, until),
       ])
-      const memoryGb = (conf?.MemorySize ?? 1024) / 1024
+      const memoryGb = (conf?.MemorySize ?? memoryMb) / 1024
       const scratchGb = Math.max(0, (conf?.EphemeralStorage?.Size ?? 512) - 512) / 1024
       const days = new Map<number, { seconds: number; runs: number; usd: number }>()
       for (const t of new Set([...ms.keys(), ...runs.keys()])) {
@@ -327,7 +297,7 @@ async function loadOwnFunctions(from: number, until?: number): Promise<OwnFuncti
         const n = runs.get(t) ?? 0
         days.set(t, { seconds, runs: n, usd: seconds * (memoryGb * GB_SECOND + scratchGb * SCRATCH_GB_SECOND) + n * INVOCATION })
       }
-      return { label, detail, memoryGb, days, missing: !conf && days.size === 0 }
+      return { label, detail, memoryGb, days, missing: days.size === 0 }
     }),
   ).then((all) => all.filter((f) => !f.missing).map(({ missing: _, ...f }) => f))
 }
@@ -463,10 +433,13 @@ const KEY_USE: Record<string, string> = {
   'alias/forkrail-env': 'Key for env var values',
   'alias/forkrail-state': 'Key for the database',
   'alias/forkrail-web': 'Key for the sign-in database',
+  'alias/forkrail-install': "Key for the install's own secrets",
+  'alias/forkrail-notify': 'Key for notifications on their way',
 }
 
 const KEY_MONTH = 1
-const ALARM_MONTH = 0.1
+/** An alarm for a month. */
+const alarmMonth = (region: string) => (region === 'sa-east-1' ? 0.135 : 0.1)
 const METRIC_MONTH = 0.3
 /** A health check of an endpoint in the account, and each extra it has on (HTTPS, latency, string matching, a 10 s interval). */
 const CHECK_MONTH = 0.5
@@ -482,14 +455,7 @@ export async function upkeepParts(): Promise<FixedPart[]> {
   const month = (v: number) => `${dollars(v)} a month`
   const cw = client(CloudWatchClient, HOME_REGION)
   const [keys, alarms, metrics] = await Promise.all([
-    Promise.all(
-      (await regions()).map(async (region) => {
-        const res = await client(KMSClient, region).send(new ListAliasesCommand({}))
-        return (res.Aliases ?? []).filter((a) => a.AliasName?.startsWith('alias/forkrail')).map((a) => ({ region, alias: a.AliasName ?? '', since: a.CreationDate?.getTime() ?? 0 }))
-      }),
-    )
-      .then((list) => list.flat())
-      .catch(() => []),
+    ownKeys().catch(() => []),
     cw
       .send(new DescribeAlarmsCommand({ AlarmNamePrefix: 'forkrail-' }))
       .then((r) => r.MetricAlarms ?? [])
@@ -500,17 +466,27 @@ export async function upkeepParts(): Promise<FixedPart[]> {
       .catch(() => []),
   ])
   const parts: FixedPart[] = []
-  for (const k of keys)
-    parts.push({ item: 'upkeep', label: 'Encryption keys', detail: `${KEY_USE[k.alias] ?? k.alias}, ${k.region}`, rate: month(KEY_MONTH), monthly: KEY_MONTH, since: k.since })
+  for (const k of keys) {
+    const versions = keyVersions(k.since, Date.now())
+    parts.push({
+      item: 'upkeep',
+      label: 'Encryption keys',
+      detail: `${KEY_USE[k.alias] ?? k.alias}, ${k.region}${versions > 1 ? `, with ${versions - 1} from before it was renewed` : ''}`,
+      rate: versions > 1 ? `${month(KEY_MONTH)} each` : month(KEY_MONTH),
+      monthly: KEY_MONTH * versions,
+      since: k.since,
+    })
+  }
+  const alarm = alarmMonth(HOME_REGION)
   for (const a of alarms)
     parts.push({
       item: 'upkeep',
       label: 'Alarms',
       detail: a.AlarmName ?? 'Alarm',
-      rate: month(ALARM_MONTH),
-      monthly: ALARM_MONTH,
+      rate: month(alarm),
+      monthly: alarm,
       since: a.AlarmConfigurationUpdatedTimestamp?.getTime() ?? 0,
-      free: { key: 'alarms', perMonth: 1, price: ALARM_MONTH },
+      free: { key: 'alarms', perMonth: 1, price: alarm },
     })
   for (const m of metrics)
     parts.push({ item: 'upkeep', label: 'Metrics the alarms watch', detail: m.MetricName ?? 'Metric', rate: month(METRIC_MONTH), monthly: METRIC_MONTH, since: 0, free: { key: 'metrics', perMonth: 1, price: METRIC_MONTH } })

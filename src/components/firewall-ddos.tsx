@@ -10,7 +10,7 @@
 
 import { useState, type ReactNode } from 'react'
 import { useNavigate } from '@tanstack/react-router'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '#/lib/react-query'
 import { BellOff, Cable, CircleAlert, Loader2, Plus, ShieldCheck, ShieldOff, Siren, SlidersHorizontal, Timer, Trash2, type LucideIcon } from 'lucide-react'
 import { toast } from 'sonner'
 

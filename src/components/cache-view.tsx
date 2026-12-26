@@ -12,7 +12,7 @@
 
 import { useMemo, useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '#/lib/react-query'
 import { keepPreviousData } from '@tanstack/react-query'
 import { Eraser, Info, Loader2, Search } from 'lucide-react'
 import { toast } from 'sonner'

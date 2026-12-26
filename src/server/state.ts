@@ -175,8 +175,12 @@ type ProjectFile = {
   egress?: string[]
   /** Its framework preset, a slug (lib/presets.ts); unset, it's found from its files. */
   framework?: string | null
+  /** Its Build and Output Settings (crates/cli/src/build_settings.rs); unset, the framework's own. */
+  build_command?: string | null
+  output_directory?: string | null
+  install_command?: string | null
   /** The GitHub repository its pushes deploy from (crates/cli/src/connect.rs). */
-  git?: { repo_id: number; repo: string; installation_id: number; production_branch: string; root?: string; private?: boolean; connected_at: string; connected_by?: string }
+  git?: { repo_id: number; repo: string; installation_id: number; production_branch: string; root?: string; workspace?: boolean; private?: boolean; connected_at: string; connected_by?: string }
   /** Its deploy hooks (crates/cli/src/deploy_hooks.rs): `secret_sha256` never leaves this server. */
   deploy_hooks?: DeployHookEntry[]
   /** "Auto-assign custom domains": false makes production deployments wait for Promote. */
@@ -499,7 +503,7 @@ function toProject(f: ProjectFile, r: Routes, base: string): Project {
     host: `${f.name}.${base}`,
     autoAssignDomains: f.auto_assign_domains !== false,
     ...(f.git
-      ? { git: { repo: f.git.repo, repoId: f.git.repo_id, branch: f.git.production_branch, root: f.git.root ?? null, private: !!f.git.private, connectedAt: ms(f.git.connected_at), connectedBy: f.git.connected_by ?? null } }
+      ? { git: { repo: f.git.repo, repoId: f.git.repo_id, branch: f.git.production_branch, root: f.git.root ?? null, workspace: !!f.git.workspace, private: !!f.git.private, connectedAt: ms(f.git.connected_at), connectedBy: f.git.connected_by ?? null } }
       : {}),
   }
 }
@@ -527,6 +531,12 @@ export async function projectTitles(): Promise<Record<string, string>> {
 export async function resolveProject(name: string): Promise<string | null> {
   const files = await projectFiles()
   return (files.find((f) => f.name === name) ?? files.find((f) => titleOf(f) === name))?.name ?? null
+}
+
+/** `resolveProject` as the state is now: for what mustn't take a project just made, or renamed, for a new one. */
+export async function resolveProjectNow(name: string): Promise<string | null> {
+  projectFiles.clear()
+  return resolveProject(name)
 }
 
 /** The projects connected to a GitHub repository, by GitHub's id for it, as the state is now. */
@@ -766,6 +776,7 @@ export async function functionSettings(project: string): Promise<FunctionSetting
     concurrent: f.fluid ?? null,
     maxInflight: f.max_inflight ?? null,
     framework: f.framework ?? null,
+    build: { buildCommand: f.build_command ?? null, outputDirectory: f.output_directory ?? null, installCommand: f.install_command ?? null },
     production: rec ? { id: rec.id, memoryMb: rec.memory_mb, maxDurationS: rec.max_duration_s, concurrent: rec.fluid ?? true, framework: rec.framework } : null,
     pinned: pinnedBy(rec),
     skew: skewOf(r, f),
@@ -1220,6 +1231,8 @@ export async function projectSettings(project: string) {
     role: f.role ?? null,
     egress: f.egress ?? [],
     framework: f.framework ?? null,
+    // Build and Output Settings: null is the framework's own.
+    build: { build_command: f.build_command ?? null, install_command: f.install_command ?? null, output_directory: f.output_directory ?? null },
     auto_assign_domains: f.auto_assign_domains !== false,
     skew: skewView(skewOf(r, f)),
     keep_warm: keepWarmOf(r, f.name),

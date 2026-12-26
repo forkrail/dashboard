@@ -7,7 +7,7 @@
  */
 
 import { useState } from 'react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '#/lib/react-query'
 import { Info } from 'lucide-react'
 import { toast } from 'sonner'
 

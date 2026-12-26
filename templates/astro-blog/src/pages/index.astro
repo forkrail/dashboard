@@ -1,0 +1,52 @@
+---
+import Base from '../layouts/Base.astro'
+import { day, minutes, published, tagsOf } from '../posts'
+
+const posts = await published()
+const [first, ...rest] = posts
+const tags = tagsOf(posts)
+---
+
+<Base>
+  <section class="hero">
+    <p class="kicker">A blog by Ada Park</p>
+    <h1>Notes on making small, durable things.</h1>
+    <p class="lede">Software, tools and the habits around them. A new post most months; the feed is <a href="/rss.xml">here</a>.</p>
+  </section>
+
+  {first && (
+    <a class="feature" href={`/posts/${first.id}/`} id="posts">
+      <span class="cover" style={`--h: ${(first.id.length * 47) % 360}`} aria-hidden="true">
+        <span>{first.data.title}</span>
+      </span>
+      <span class="feature-text">
+        <span class="meta">Latest · {day(first.data.date)} · {minutes(first)} min read</span>
+        <span class="feature-title">{first.data.title}</span>
+        <span class="feature-desc">{first.data.description}</span>
+        <span class="tags">{first.data.tags.map((t) => <span class="tag">#{t}</span>)}</span>
+      </span>
+    </a>
+  )}
+
+  <section class="list">
+    {rest.map((post) => (
+      <a class="row" href={`/posts/${post.id}/`}>
+        <span class="date">{day(post.data.date)}</span>
+        <span>
+          <span class="row-title">{post.data.title}</span>
+          <span class="row-desc">{post.data.description}</span>
+        </span>
+        <span class="mins">{minutes(post)} min</span>
+      </a>
+    ))}
+  </section>
+
+  <section class="tag-cloud" id="tags">
+    <h2>Tags</h2>
+    <div>
+      {tags.map(([tag, count]) => (
+        <a class="tag" href={`/tags/${tag}/`}>#{tag} <span>{count}</span></a>
+      ))}
+    </div>
+  </section>
+</Base>

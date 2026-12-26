@@ -9,7 +9,7 @@
 
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link, useHydrated } from '@tanstack/react-router'
-import { useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient, useSuspenseQuery } from '#/lib/react-query'
 import { CirclePause, Ellipsis, Gauge, Loader2, Play, TriangleAlert, X, Zap } from 'lucide-react'
 import { toast } from 'sonner'
 

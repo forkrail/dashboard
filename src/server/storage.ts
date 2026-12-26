@@ -16,44 +16,21 @@ import { DescribeImagesCommand, ECRClient } from '@aws-sdk/client-ecr'
 import { ListObjectsV2Command, S3Client } from '@aws-sdk/client-s3'
 
 import { HOME_REGION, bucket, cached, cachedBy, client } from './aws.ts'
-import { regions } from './fleet.ts'
+import { places } from './fleet.ts'
+import { FILES, type Held, holds, kindOf } from './held.ts'
+import { storedGbMonth } from './prices.ts'
 
 const DAY = 86_400_000
 
-/** A stored GB for a month, by region. */
-const STORED_GB_MONTH: Record<string, number> = {
-  'us-east-1': 0.023,
-  'us-east-2': 0.023,
-  'us-west-1': 0.026,
-  'us-west-2': 0.023,
-  'ca-central-1': 0.025,
-  'eu-central-1': 0.0245,
-  'eu-west-1': 0.023,
-  'eu-west-2': 0.024,
-  'ap-south-1': 0.025,
-  'ap-southeast-1': 0.025,
-  'ap-southeast-2': 0.025,
-  'ap-northeast-1': 0.025,
-  'sa-east-1': 0.0405,
-}
 /** An image's GB in the registry for a month. */
 const IMAGE_GB_MONTH = 0.1
 
-/** What a key is, in the words of someone who deploys: the folder it's under says. */
-const KINDS: [prefix: string, kind: string][] = [
-  ['packages/', "Deployments' function code"],
-  ['static/', "Sites' static files"],
-  ['sources/', "Deployments' source"],
-  ['uploads/', "Deployments' source"],
-  ['cache/', 'Build caches'],
-  ['logs/router/', 'Request log archive'],
-  ['logs/builds/', 'Build logs'],
-  ['backups/', 'Database backups, kept 30 days'],
-  ['state/', 'Projects, deployments and certificates'],
-]
-const OWN = "forkrail's own files"
+/** Pages of the stores' files (a thousand each) listed at most, as the routers count a store's. */
+const FILES_PAGES = 20
 /** Folders whose next part is a project's name. */
 const BY_PROJECT = ['packages/', 'sources/', 'uploads/', 'cache/', 'logs/builds/']
+/** What another region's bucket gets from the home region with each deployment (crates/cli/src/regions.rs). */
+const COPIED = ['packages/', 'static/']
 
 export type StoredRegion = {
   region: string
@@ -64,8 +41,12 @@ export type StoredRegion = {
   /** Bytes there now, when the bucket could be listed. */
   now: number | null
   /** What it's made of now, the biggest first; empty when it couldn't be listed. */
-  kinds: { kind: string; bytes: number; files: number }[]
+  kinds: Held[]
+  /** What a bucket of one kind of thing keeps; the others are listed (`kinds`). */
+  only?: string
   projects: Map<string, number>
+  /** Deployments' code and files copied here from the home region, by the day's start and project ('' for files, which projects share). */
+  copied?: Map<number, Map<string, number>>
 }
 
 export type Stored = {
@@ -79,6 +60,19 @@ export type Stored = {
 async function bucketOf(region: string) {
   const home = await bucket()
   return region === HOME_REGION ? home : `${home}-${region}`
+}
+
+/**
+ * The buckets with one kind of thing in them, named for the account like the
+ * main one: only their size is read, since what's in them is said already.
+ */
+async function ownBuckets(): Promise<{ name: string; region: string; only: string }[]> {
+  const account = /-(\d{12})$/.exec(await bucket())?.[1]
+  if (!account) return []
+  return [
+    { name: `forkrail-audit-${account}`, region: HOME_REGION, only: 'The audit trail of changes, kept a year' },
+    { name: `forkrail-queue-${account}-${HOME_REGION}`, region: HOME_REGION, only: 'Queue messages too big to send as they are, kept 8 days' },
+  ]
 }
 
 async function sizes(name: string, region: string, from: number, until?: number) {
@@ -104,25 +98,40 @@ async function sizes(name: string, region: string, from: number, until?: number)
 async function contents(name: string, region: string) {
   const kinds = new Map<string, { bytes: number; files: number }>()
   const projects = new Map<string, number>()
+  const copied = new Map<number, Map<string, number>>()
   let total = 0
   let token: string | undefined
+  let after: string | undefined
+  let filesPages = 0
   do {
-    const page = await client(S3Client, region).send(new ListObjectsV2Command({ Bucket: name, ContinuationToken: token }))
+    const page = await client(S3Client, region).send(new ListObjectsV2Command({ Bucket: name, ContinuationToken: token, StartAfter: after }))
+    after = undefined
     for (const o of page.Contents ?? []) {
       const key = o.Key ?? ''
       const size = o.Size ?? 0
-      const kind = KINDS.find(([p]) => key.startsWith(p))?.[1] ?? OWN
+      const kind = kindOf(key)
       const k = kinds.get(kind) ?? { bytes: 0, files: 0 }
       kinds.set(kind, { bytes: k.bytes + size, files: k.files + 1 })
       const under = BY_PROJECT.find((p) => key.startsWith(p))
       const project = under ? key.slice(under.length).split('/')[0] : ''
       // A folder's own files (a cache is `cache/<project>/…`) belong to the project; anything loose there doesn't.
-      if (project && key.slice(under!.length).includes('/')) projects.set(project, (projects.get(project) ?? 0) + size)
+      const whose = project && key.slice(under!.length).includes('/') ? project : ''
+      if (whose) projects.set(whose, (projects.get(whose) ?? 0) + size)
+      if (region !== HOME_REGION && o.LastModified && COPIED.some((p) => key.startsWith(p))) {
+        const day = Math.floor(o.LastModified.getTime() / DAY) * DAY
+        const that = copied.get(day) ?? new Map<string, number>()
+        copied.set(day, that.set(whose, (that.get(whose) ?? 0) + size))
+      }
       total += size
     }
     token = page.NextContinuationToken
-  } while (token)
-  return { total, kinds: [...kinds].map(([kind, v]) => ({ kind, ...v })).sort((a, b) => b.bytes - a.bytes), projects }
+    // Keys come in order: past enough of the stores' files, the listing goes on with what's after them.
+    if (token && page.Contents?.at(-1)?.Key?.startsWith(FILES) && ++filesPages === FILES_PAGES) {
+      token = undefined
+      after = 'files0' // the first key after everything under files/
+    }
+  } while (token || after)
+  return { total, kinds: [...kinds].map(([kind, v]) => ({ kind, ...v })), projects, copied, filesCut: filesPages >= FILES_PAGES }
 }
 
 async function images() {
@@ -149,25 +158,40 @@ const contentsCached = cachedBy(
 const imagesCached = cached(30 * 60_000, () => images(), 6 * 60 * 60_000)
 
 async function load(from: number, until?: number): Promise<Stored> {
-  const [storedRegions, imgs] = await Promise.all([
+  const [storedRegions, own, imgs] = await Promise.all([
     Promise.all(
-      (await regions()).map(async (region): Promise<StoredRegion | null> => {
+      (await places()).map(async (region): Promise<StoredRegion | null> => {
         const name = await bucketOf(region)
         const [days, listed] = await Promise.all([sizes(name, region, from, until).catch(() => null), contentsCached(`${name}|${region}`).catch(() => null)])
         if (!days && !listed) return null
+        const last = days?.size ? days.get(Math.max(...days.keys()))! : 0
+        const held = listed && holds(listed, last)
         return {
           region,
-          perGb: STORED_GB_MONTH[region] ?? STORED_GB_MONTH[HOME_REGION] ?? 0.023,
+          perGb: storedGbMonth(region) ?? storedGbMonth(HOME_REGION) ?? 0.023,
           days: days ?? new Map(),
-          now: listed?.total ?? null,
-          kinds: listed?.kinds ?? [],
+          now: held?.now ?? null,
+          kinds: held?.kinds ?? [],
           projects: listed?.projects ?? new Map(),
+          copied: listed?.copied,
         }
       }),
     ),
+    ownBuckets()
+      .then((list) =>
+        Promise.all(
+          list.map(async ({ name, region, only }): Promise<StoredRegion | null> => {
+            const days = await sizes(name, region, from, until).catch(() => null)
+            // An install without it, or one that never had anything in it, has no size.
+            if (!days?.size) return null
+            return { region, perGb: storedGbMonth(region) ?? 0.023, days, now: null, kinds: [], projects: new Map(), only }
+          }),
+        ),
+      )
+      .catch(() => []),
     imagesCached().catch(() => []),
   ])
-  return { regions: storedRegions.filter((r): r is StoredRegion => !!r), images: imgs, imagePerGb: IMAGE_GB_MONTH }
+  return { regions: [...storedRegions, ...own].filter((r): r is StoredRegion => !!r), images: imgs, imagePerGb: IMAGE_GB_MONTH }
 }
 
 // Cache per (from, to) window so switching months never thrashes.

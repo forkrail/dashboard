@@ -8,13 +8,15 @@
  */
 
 import { useState } from 'react'
-import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useQuery, useQueryClient } from '#/lib/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { ArrowLeft, GitBranch, Loader2, Lock, Plus, Rocket, Search, X } from 'lucide-react'
 import { toast } from 'sonner'
 
+import { BuildSettingsSection, buildSettingsReady } from '#/components/build-settings'
 import { keyProblem, parseDotenv } from '#/components/env-view'
-import { NotInstalled, RepoList, RepoSkeleton, useDebounced } from '#/components/git-repository'
+import { RootDirectoryInput } from '#/components/folder-picker'
+import { NotInstalled, RepoList, RepoSkeleton, WorkspaceCheckbox, useDebounced } from '#/components/git-repository'
 import { GithubMark } from '#/components/logos'
 import { FrameworkSelect } from '#/components/framework-select'
 import { Button } from '#/components/ui/button'
@@ -22,9 +24,10 @@ import { Input } from '#/components/ui/input'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '#/components/ui/input-group'
 import { Label } from '#/components/ui/label'
 import { createProjectFromRepo, q } from '#/lib/api'
+import { NO_BUILD_SETTINGS, cleanBuildSettings, type BuildSettings } from '#/lib/build-settings'
 import { AUTO } from '#/lib/presets'
 import type { GitRepo } from '#/lib/data/types'
-import { NEW_PROJECT, projectNameProblem } from '#/lib/git'
+import { NEW_PROJECT, cleanFolder, folderMissing, freeName, projectNameProblem } from '#/lib/git'
 import { changesProjects, membersOnly, useRole } from '#/lib/roles'
 import { slugify } from '#/components/dialogs'
 
@@ -32,20 +35,22 @@ const Code = ({ children }: { children: string }) => <code className="rounded-md
 
 /**
  * The card's body: the repositories to choose from, then the chosen one's form.
- * `onChosen` hears whether one is chosen, so the page can make room for its form.
+ * `onChosen` hears whether one is chosen, so the page can make room for its form;
+ * `limit` lists only that many until searched, and `onSearch` hears the search box
+ * taken up (a small card grows then).
  */
-export function ImportRepository({ onChosen }: { onChosen?: (chosen: boolean) => void }) {
+export function ImportRepository({ onChosen, limit, onSearch }: { onChosen?: (chosen: boolean) => void; limit?: number; onSearch?: () => void }) {
   const [chosen, setChosen] = useState<GitRepo | null>(null)
   const choose = (repo: GitRepo | null) => {
     setChosen(repo)
     onChosen?.(repo !== null)
   }
-  return chosen ? <Configure repo={chosen} onBack={() => choose(null)} /> : <Choose onChoose={choose} />
+  return chosen ? <Configure repo={chosen} onBack={() => choose(null)} /> : <Choose onChoose={choose} limit={limit} onSearch={onSearch} />
 }
 
 /* ── choose a repository ─────────────────────────────────────── */
 
-function Choose({ onChoose }: { onChoose: (repo: GitRepo) => void }) {
+function Choose({ onChoose, limit, onSearch }: { onChoose: (repo: GitRepo) => void; limit?: number; onSearch?: () => void }) {
   const [text, setText] = useState('')
   const query = useDebounced(text.trim(), 250)
   const role = useRole()
@@ -79,15 +84,25 @@ function Choose({ onChoose }: { onChoose: (repo: GitRepo) => void }) {
     <div>
       <InputGroup>
         <InputGroupAddon>{isFetching ? <Loader2 className="animate-spin" /> : <Search />}</InputGroupAddon>
-        <InputGroupInput value={text} onChange={(e) => setText(e.target.value)} placeholder="Search repositories…" aria-label="Search repositories" autoComplete="off" spellCheck={false} />
+        <InputGroupInput
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onFocus={onSearch}
+          placeholder="Search repositories…"
+          aria-label="Search repositories"
+          autoComplete="off"
+          spellCheck={false}
+        />
       </InputGroup>
-      <RepoList data={data} query={query} connecting={null} onConnect={onChoose} label="Import" />
-      <p className="mt-3 text-xs text-muted-foreground">
-        Missing a repository?{' '}
-        <a href={installUrl} className="font-medium text-foreground underline-offset-4 hover:underline">
-          Change what forkrail can read on GitHub
-        </a>
-      </p>
+      <RepoList data={data} query={query} connecting={null} onConnect={onChoose} label="Import" limit={limit} />
+      {limit === undefined && (
+        <p className="mt-3 text-xs text-muted-foreground">
+          Missing a repository?{' '}
+          <a href={installUrl} className="font-medium text-foreground underline-offset-4 hover:underline">
+            Change what forkrail can read on GitHub
+          </a>
+        </p>
+      )}
     </div>
   )
 }
@@ -100,17 +115,30 @@ function Configure({ repo, onBack }: { repo: GitRepo; onBack: () => void }) {
   const navigate = useNavigate()
   const client = useQueryClient()
   const [owner, repoName] = repo.fullName.split('/')
-  const [name, setName] = useState(slugify(repoName))
+  const [name, setName] = useState(freeName(slugify(repoName), []))
   const [branch, setBranch] = useState(repo.defaultBranch)
-  const [root, setRoot] = useState('')
+  // The folder typed or chosen; until then it's the one with the app, found in the repository.
+  const [folder, setFolder] = useState<string | null>(null)
+  const lookedAt = useDebounced(branch.trim(), 400)
+  const look = useQuery({ ...q.gitFolders(repo.fullName, lookedAt), enabled: !!lookedAt })
+  // Its answer is the branch's in the field: not while another is typed or looked at. One that can't be read leaves the field to type in.
+  const looking = !!branch.trim() && (look.isPending || lookedAt !== branch.trim())
+  const found = looking ? undefined : look.data
+  const root = folder ?? found?.root ?? ''
+  const wantedRoot = cleanFolder(root)
+  const app = found?.apps.find((a) => a.folder === wantedRoot)
+  // On for a project in a folder of its repository, as Vercel has it for new projects.
+  const [workspace, setWorkspace] = useState(true)
   const [framework, setFramework] = useState(AUTO)
+  const [build, setBuild] = useState<BuildSettings>(NO_BUILD_SETTINGS)
   const [rows, setRows] = useState<Row[]>([{ key: '', value: '' }])
   const [working, setWorking] = useState(false)
   // Another project's id or the name it was renamed to: either would name two projects.
   const titles = useQuery(q.projectTitles()).data ?? {}
   const taken = [...(useQuery(q.projectNames()).data ?? []).map((p) => p.name), ...Object.values(titles)]
 
-  const nameProblem = projectNameProblem(name, taken)
+  // Not while it's being created: the lists then name this very project, and it isn't taken by another.
+  const nameProblem = working ? null : projectNameProblem(name, taken)
   const filled = rows.filter((r) => r.key || r.value)
   const rowProblem = (r: Row, i: number) => {
     if (!r.key && !r.value) return null
@@ -121,7 +149,7 @@ function Configure({ repo, onBack }: { repo: GitRepo; onBack: () => void }) {
     return null
   }
   const envProblem = rows.map(rowProblem).find((p) => p) ?? null
-  const ready = !!name && !nameProblem && !!branch.trim() && !envProblem && !working
+  const ready = !!name && !nameProblem && !!branch.trim() && !envProblem && buildSettingsReady(build) && !working && (folder !== null || !looking)
 
   const setRow = (i: number, change: Partial<Row>) => setRows((all) => all.map((r, at) => (at === i ? { ...r, ...change } : r)))
   /** A pasted .env file fills the rows; anything else is pasted as it is. */
@@ -140,15 +168,16 @@ function Configure({ repo, onBack }: { repo: GitRepo; onBack: () => void }) {
   const deploy = async () => {
     setWorking(true)
     try {
-      const wantedRoot = root.trim().replace(/^\.?\/+/, '').replace(/\/+$/, '')
       const r = await createProjectFromRepo({
         data: {
           project: name,
           repo: repo.fullName,
           branch: branch.trim(),
           root: wantedRoot || undefined,
+          workspace: !!wantedRoot && workspace,
           env: Object.fromEntries(filled.map((x) => [x.key, x.value])),
           framework: framework === AUTO ? undefined : framework,
+          ...cleanBuildSettings(build),
         },
       })
       if (!r.ok) {
@@ -228,19 +257,25 @@ function Configure({ repo, onBack }: { repo: GitRepo; onBack: () => void }) {
         </div>
         <div className="grid gap-2">
           <Label htmlFor="import-root">Root directory</Label>
-          <InputGroup>
-            <InputGroupAddon>./</InputGroupAddon>
-            <InputGroupInput id="import-root" value={root} onChange={(e) => setRoot(e.target.value)} placeholder="apps/web" className="font-mono text-xs" autoComplete="off" spellCheck={false} />
-          </InputGroup>
-          <p className="text-xs text-muted-foreground">Empty when the project is the repository's top folder.</p>
+          <RootDirectoryInput id="import-root" value={root} onChange={setFolder} repo={repo.fullName} branch={lookedAt} placeholder={folder === null && looking ? 'Finding your app…' : undefined} />
+          <p className="text-xs text-muted-foreground">
+            {found && folderMissing(wantedRoot, found)
+              ? `There's no ${wantedRoot} on ${found.branch}.`
+              : folder === null && wantedRoot
+                ? 'Your app was found here. Browse to choose another folder.'
+                : "Empty when the project is the repository's top folder."}
+          </p>
         </div>
       </div>
+      {wantedRoot && <WorkspaceCheckbox id="import-workspace" checked={workspace} onChange={setWorkspace} disabled={working} className="-mt-1" />}
 
       <div className="grid gap-2">
         <Label htmlFor="import-framework">Framework Preset</Label>
-        <FrameworkSelect id="import-framework" value={framework} onChange={setFramework} />
-        <p className="text-xs text-muted-foreground">Detected from the repository's files on each build unless you choose one. A vercel.json `framework` wins.</p>
+        <FrameworkSelect id="import-framework" value={framework} onChange={setFramework} found={app?.framework} />
+        <p className="text-xs text-muted-foreground">Detected from the repository's files on each build unless you choose one. A vercel.json <code className="font-mono text-[0.92em]">framework</code> wins.</p>
       </div>
+
+      <BuildSettingsSection value={build} onChange={setBuild} preset={framework === AUTO && app ? app.framework : framework} disabled={working} idPrefix="import-build" />
 
       <div className="grid gap-2">
         <Label>Environment variables</Label>

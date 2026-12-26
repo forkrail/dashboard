@@ -369,7 +369,7 @@ function projectOf(spec: Spec, now: number, isTest: boolean): Project {
     origin: isTest ? `test-apps/${spec.name === 'nodeapp' ? 'node-http' : 'python-fastapi'}` : SITES[spec.name] ? `../sites/${spec.name}` : `../apps/${spec.name}`,
     // The site deploys from its repository, so its domains can follow a branch.
     ...(spec.name === 'docs'
-      ? { git: { repo: 'maya/docs', repoId: 9003, branch: 'main', root: null, private: false, connectedAt: monthStart(now) + (spec.movedDay - 1) * DAY + 10 * HOUR, connectedBy: 'maya' } }
+      ? { git: { repo: 'maya/docs', repoId: 9003, branch: 'main', root: null, workspace: false, private: false, connectedAt: monthStart(now) + (spec.movedDay - 1) * DAY + 10 * HOUR, connectedBy: 'maya' } }
       : {}),
   }
 }
@@ -1280,6 +1280,33 @@ const FIXED_PARTS: Record<string, [string, string, string, number][]> = {
   ],
 }
 
+/** What an install does in the background each day: label, detail, price, how much, of what, and its cost. */
+const BACKGROUND: [string, string, string, number, string, number][] = [
+  ['Watching the queues', "forkrail's own queues being asked for work, day and night", '$0.40 per million', 52_000, 'requests', 0.0208],
+  ["forkrail's own logs", "What its own functions write down, not your projects' logs", '$0.50 per GB', 9, 'MB', 0.0044],
+  ['Opening its own settings', 'About 15 requests an hour to the encryption keys', '$3.00 per million', 360, 'requests', 0.0011],
+  ['Audit trail', 'A record of each change to your projects and deployments', '$1.00 per million', 940, 'events', 0.0009],
+  ['Reading your bill', 'For the free use and the tax on this page, once a day', '$0.01 a question', 2, 'requests', 0.02],
+]
+/** What an install keeps and reads: label, detail, price, and its share of the item's quantity and cost. */
+const STORED: Record<string, [string, string, string, number, number][]> = {
+  storage: [
+    ['Kept in us-east-1', "Deployments' function code, 2,184 files", '$0.023 per GB a month', 0.46, 0.46],
+    ['Kept in us-east-1', 'Files your apps store, 1,320 files', '$0.023 per GB a month', 0.24, 0.24],
+    ['Kept in us-east-1', "Sites' static files, 6,412 files", '$0.023 per GB a month', 0.13, 0.13],
+    ['Kept in us-east-1', "Deployments' source, 418 files", '$0.023 per GB a month', 0.09, 0.09],
+    ['Kept in us-east-1', 'Request log archive, 96 files', '$0.023 per GB a month', 0.08, 0.08],
+  ],
+  'storage-requests': [
+    ['Storage reads', '', 'From $0.40 per million', 0.55, 0.15],
+    ['Files read', '', 'From $0.40 per million', 0.14, 0.04],
+    ['Storage writes', '', 'From $5.00 per million', 0.21, 0.69],
+    ['Files written and listed', '', 'From $5.00 per million', 0.02, 0.07],
+    ['Env vars opened', 'Once for each worker that starts', '$3.00 per million', 0.08, 0.05],
+  ],
+}
+const num1 = (n: number) => Math.round(n).toLocaleString('en-US')
+
 const round6 = (v: number) => (v === 0 ? 0 : Math.round(v * 1e6) / 1e6)
 
 export function usage(now: number, query?: UsageQuery): Usage {
@@ -1344,6 +1371,10 @@ export function usage(now: number, query?: UsageQuery): Usage {
       const gbHours = Math.max(0, dayUsd * 0.7 - invocations * price('invocations')) / price('duration')
       const builds = baseBuildsPerDay * (0.6 + dr() * 1.2) * f
       const storage = baseStorageGb * (f / daysInCalendarMonthOf(t))
+      const jobs = p.kind === 'test' ? 0 : requests * 0.06
+      const sent = (dayUsd * 0.02) / price('function-transfer')
+      const between = outGb * 0.08
+      const reads = requests * 0.22 + invocations
       const images = hasImages ? spec.perDay * 0.18 * 0.15 * mult : 0
       const imageCacheReads = hasImages ? spec.perDay * 0.18 * 0.85 * mult : 0
       const looked = sitePages ? spec.perDay * (0.3 + sitePages * 0.08) * mult : 0
@@ -1373,6 +1404,10 @@ export function usage(now: number, query?: UsageQuery): Usage {
       add('network-transfer', outGb)
       add('origin-transfer', outGb * 1.04)
       add('storage', storage, 0.78, 0.22)
+      add('jobs', jobs)
+      add('function-transfer', sent)
+      add('region-transfer', between)
+      add('storage-requests', reads)
       if (hasImages) {
         add('images', images)
         add('image-cache-reads', imageCacheReads)
@@ -1434,8 +1469,10 @@ export function usage(now: number, query?: UsageQuery): Usage {
     .sort((a, b) => b.usd - a.usd || a.project.localeCompare(b.project))
 
   // Compute shared fixed + database items. Monthly prices are prorated per UTC day using each day's actual calendar month length (28–31).
-  const fixedAndDbItems: UsageItem[] = USAGE_ITEMS.filter((i) => (i.fixed && i.price > 0) || i.group === 'database').map(({ price: each, ...spec }) => {
+  const fixedAndDbItems: UsageItem[] = USAGE_ITEMS.filter((i) => FIXED_PARTS[i.key] || i.group === 'database').map(({ price: listed, ...spec }) => {
+    const each = spec.fixed ? FIXED_PARTS[spec.key].reduce((a, p) => a + p[3], 0) : listed
     if (spec.fixed) {
+      spec.rate = `$${each.toFixed(2)} a month`
       const dailyQuantity = dayParts
       const quantity = dailyQuantity.reduce((a, b) => a + b, 0)
       const monthFrac = days.map((t, d) => dailyQuantity[d] / daysInCalendarMonthOf(t))
@@ -1449,6 +1486,12 @@ export function usage(now: number, query?: UsageQuery): Usage {
         usd: monthly * totalFrac,
       }))
       return { ...spec, quantity, usd: each * totalFrac, daily, dailyQuantity, projects: [], parts, monthly: each }
+    }
+    if (spec.key === 'running') {
+      const parts = BACKGROUND.map(([label, detail, rate, perDay, unit, usdPerDay]) => ({ label, detail, rate, quantity: 0, used: `${num1(perDay * elapsedDays)} ${unit}`, usd: usdPerDay * elapsedDays }))
+      const perDay = BACKGROUND.reduce((a, p) => a + p[5], 0)
+      const daily = dayParts.map((p) => perDay * p)
+      return { ...spec, quantity: 0, usd: perDay * elapsedDays, daily, dailyQuantity: days.map(() => 0), projects: [], parts }
     }
     const requests = spec.key === 'database-requests'
     const quantity = requests ? 60_000 * elapsedDays * monthTrend : 0.0005
@@ -1484,6 +1527,8 @@ export function usage(now: number, query?: UsageQuery): Usage {
     const quantity = projects.reduce((a, p) => a + p.quantity, 0)
     const daily = dailyQuantity.map((q) => q * each)
     const item: UsageItem = { ...spec, quantity, usd: quantity * each, daily, dailyQuantity, projects }
+    if (STORED[spec.key] && quantity > 0)
+      item.parts = STORED[spec.key].map(([label, detail, rate, q, usd]) => ({ label, detail: detail || undefined, rate, quantity: quantity * q, usd: item.usd * usd }))
     if (spec.key === 'cache-reads' && quantity > 0) {
       const [stale, prerender] = [Math.round(quantity * 0.075), Math.round(quantity * 0.011)]
       item.parts = [
@@ -1550,7 +1595,13 @@ export function usage(now: number, query?: UsageQuery): Usage {
   }
   fullMeter('function-time', ['duration', 'builds'])
   fullMeter('invocations', ['invocations'])
-  fullMeter('transfer', ['transfer'])
+  fullMeter('transfer', ['transfer', 'function-transfer'])
+  // Of a queue's price per operation, the message requests' part is what's free; so is watching the queues.
+  const messages = days.map((_, d) => projectRows.reduce((a, p) => a + p.allDailyQty.jobs[d] * 3, 0))
+  fullMeters['queue-requests'] = {
+    mine: messages.map((q, d) => q + BACKGROUND[0][3] * dayParts[d]),
+    costs: { jobs: messages.map((q) => q * 0.4e-6), running: dayParts.map((p) => BACKGROUND[0][5] * p) },
+  }
   const hours = dayParts.map((p) => 48 * p)
   fullMeters.machines = { mine: hours, costs: { routing: hours.map((h) => h * 0.0184) } }
   const elsewhere: Record<string, number> = { 'function-time': 0.4, invocations: 2_000, transfer: 1.2 }
@@ -1573,6 +1624,7 @@ export function usage(now: number, query?: UsageQuery): Usage {
     free,
     freeKnown: true,
     taxRate: 0.15,
+    accountUsd: w.kind === 'month' ? items.reduce((a, i) => a + i.usd, 0) - free.reduce((a, f) => a + f.usd, 0) + 1.84 : undefined,
     isCurrentMonth,
     complete,
     env: 'all',

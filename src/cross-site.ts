@@ -5,11 +5,13 @@
  * refuses a server function called from anywhere but the dashboard's own pages; this does the
  * same for the routes (signing out, a protected deployment's password), but for those that prove
  * themselves another way (a build's key, GitHub's signature, a deploy hook's secret, a
- * terminal's token).
+ * terminal's token, a chat app's).
  */
 
+import { MCP_OPEN } from './server/mcp/paths.ts'
+
 /** Routes that prove themselves another way than the session cookie, so another site may call them. */
-const SELF_PROVING = [/^\/api\/builds\/[0-9a-f]{8}\/log$/, /^\/api\/github\/webhook$/, /^\/api\/deploy-hooks\/[^/]+\/[^/]+$/, /^\/api\/v1\//]
+const SELF_PROVING = [/^\/api\/builds\/[0-9a-f]{8}\/log$/, /^\/api\/github\/webhook$/, /^\/api\/deploy-hooks\/[^/]+\/[^/]+$/, /^\/api\/v1\//, MCP_OPEN]
 
 const refused = () =>
   new Response('This change came from another site, so it was refused.\n', { status: 403, headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' } })

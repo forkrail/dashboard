@@ -3,9 +3,9 @@
  * data and the usage page.
  *
  * Every account gets some use free each month: function time and invocations,
- * data sent out, a few alarms and the metrics they watch, health checks,
- * database storage and, while the offer lasts, hours of the routers' machine
- * size. They're the account's, not the install's: the bill takes each off the
+ * data sent out, the CDN's requests and data, queue messages, a few alarms and
+ * the metrics they watch, health checks, database storage and, while the offer
+ * lasts, hours of the routers' machine size. They're the account's, not the install's: the bill takes each off the
  * month's first use, whoever's it is. So day by day, until it runs out, these
  * projects get their share of the day's use, and whatever else runs in the
  * account gets the rest.
@@ -19,7 +19,7 @@
  */
 
 import type { AllowanceUnit, FreeAllowance, Usage } from './data/types'
-import { billPace, fixedMonthly } from './usage'
+import { billPace, fixedMonthly } from './usage.ts'
 
 export type AllowanceSpec = {
   key: string
@@ -56,6 +56,13 @@ export const ALLOWANCES: AllowanceSpec[] = [
   { key: 'alarms', label: 'Alarms', items: ['upkeep'], unit: 'alarms', limit: 10, price: 0.1, steady: true, about: '10 alarms a month' },
   { key: 'metrics', label: 'Metrics the alarms watch', items: ['upkeep'], unit: 'metrics', limit: 10, price: 0.3, steady: true, about: '10 metrics a month' },
   { key: 'health-checks', label: 'Health checks', items: ['upkeep'], unit: 'checks', limit: 50, price: 0.5, steady: true, about: '50 health checks a month, without their extras' },
+  { key: 'cdn-transfer', label: 'CDN transfer', items: ['cdn-transfer'], unit: 'gb', limit: 1024, price: 0.085, about: '1 TB sent out by the CDN a month' },
+  { key: 'cdn-requests', label: 'CDN requests', items: ['cdn-requests'], unit: 'requests', limit: 10_000_000, price: 1 / 1e6, about: '10 million a month' },
+  { key: 'cdn-functions', label: 'Routing at the edge', items: ['cdn-requests'], unit: 'requests', limit: 2_000_000, price: 0.1 / 1e6, about: '2 million runs a month' },
+  { key: 'queue-requests', label: 'Queue messages', items: ['jobs', 'running'], unit: 'requests', limit: 1_000_000, price: 0.4 / 1e6, about: '1 million requests a month' },
+  { key: 'schedules', label: 'Messages due later', items: ['jobs'], unit: 'requests', limit: 14_000_000, price: 1 / 1e6, about: '14 million a month' },
+  { key: 'key-requests', label: 'Key requests', items: ['storage-requests', 'running'], unit: 'requests', limit: 20_000, price: 3 / 1e6, about: '20,000 a month' },
+  { key: 'own-logs', label: "forkrail's own logs", items: ['running'], unit: 'gb', limit: 5, price: 0.5, about: '5 GB a month' },
   { key: 'database-storage', label: 'Database storage', items: ['database-storage'], unit: 'gb-months', limit: 25, price: 0.25, steady: true, about: '25 GB a month of records, without backups' },
 ]
 
@@ -179,17 +186,33 @@ export function taxTotals(u: { taxRate?: number; free?: FreeAllowance[]; days: n
   return { rate, usd: sum(daily), daily, month: rate * Math.max(0, listMonth - free.month) }
 }
 
+/** How many items the projects page's usage card names. */
+const TOP = 4
+
 /**
  * The month so far in a few figures, for the projects page: what traffic cost
  * and what's fixed (at list price), what the free allowances took off and what
- * tax adds, so far and for the month at this pace.
+ * tax adds, so far and for the month at this pace, and the items that cost the most.
  */
 export function monthCost(u: Usage) {
   const sumOf = (fixed: boolean) => u.items.filter((i) => i.fixed === fixed).reduce((a, i) => a + i.usd, 0)
   const [usage, fixed, monthly] = [sumOf(false), sumOf(true), fixedMonthly(u)]
   const free = freeTotals(u)
   const tax = taxTotals(u, billPace(usage, fixed, monthly, u))
-  return { usage, fixed, fixedMonthly: monthly, free: free.usd, freeMonth: free.month, tax: tax.usd, taxMonth: tax.month, taxRate: tax.rate, from: u.from, to: u.to, since: u.since, daysInMonth: u.daysInMonth }
+  const top = u.items
+    .filter((i) => !i.fixed && i.usd > 0)
+    .sort((a, b) => b.usd - a.usd)
+    .slice(0, TOP)
+    .map(({ key, label, unit, quantity, usd, alone }) => ({ key, label, unit, quantity, usd, alone }))
+  return { top, usage, fixed, fixedMonthly: monthly, free: free.usd, freeMonth: free.month, tax: tax.usd, taxMonth: tax.month, taxRate: tax.rate, from: u.from, to: u.to, since: u.since, daysInMonth: u.daysInMonth }
+}
+
+/** The month's bill so far, and what it comes to at this pace: after what's free, with tax. */
+export function monthTotals(c: Omit<ReturnType<typeof monthCost>, 'top'>) {
+  return {
+    total: Math.max(0, c.usage + c.fixed - c.free) + c.tax,
+    pace: Math.max(0, billPace(c.usage, c.fixed, c.fixedMonthly, c) - c.freeMonth) + c.taxMonth,
+  }
 }
 
 /** A tax rate in words: "14.9%". */
@@ -217,6 +240,7 @@ export function allowanceQuantity(unit: AllowanceUnit, q: number) {
     case 'gb-hours':
       return `${digits(q)} GB-hours`
     case 'invocations':
+    case 'requests':
       return q < 10_000 ? whole.format(q) : short.format(q)
     case 'gb':
       return `${digits(q)} GB`

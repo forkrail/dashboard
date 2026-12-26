@@ -26,10 +26,14 @@ export const REGION_PLACES: Record<string, { name: string; lat: number; lon: num
   'eu-central-1': { name: 'Frankfurt', lat: 50.1, lon: 8.7 },
   'eu-west-1': { name: 'Ireland', lat: 53.35, lon: -6.25 },
   'eu-west-2': { name: 'London', lat: 51.5, lon: -0.1 },
+  'eu-west-3': { name: 'Paris', lat: 48.86, lon: 2.35 },
+  'eu-north-1': { name: 'Stockholm', lat: 59.33, lon: 18.07 },
   'ap-south-1': { name: 'Mumbai', lat: 19.1, lon: 72.9 },
   'ap-southeast-1': { name: 'Singapore', lat: 1.35, lon: 103.8 },
   'ap-southeast-2': { name: 'Sydney', lat: -33.9, lon: 151.2 },
   'ap-northeast-1': { name: 'Tokyo', lat: 35.7, lon: 139.7 },
+  'ap-northeast-2': { name: 'Seoul', lat: 37.57, lon: 126.98 },
+  'ap-northeast-3': { name: 'Osaka', lat: 34.69, lon: 135.5 },
   'sa-east-1': { name: 'São Paulo', lat: -23.55, lon: -46.6 },
 }
 

@@ -13,7 +13,7 @@
 
 import { useMemo, useState, type ReactNode } from 'react'
 import { Link, useHydrated, useLocation, useNavigate } from '@tanstack/react-router'
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useQuery } from '#/lib/react-query'
 import { ArrowRight, ArrowUpRight, Info } from 'lucide-react'
 
 import { q } from '#/lib/api'

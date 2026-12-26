@@ -1,6 +1,6 @@
 import { Suspense, useEffect, useRef, useState } from 'react'
 import { Link, createFileRoute } from '@tanstack/react-router'
-import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient, useSuspenseQuery } from '#/lib/react-query'
 import { ArrowUpRight, Check, ChevronRight, CircleX, Ellipsis, Link2, Minus, RotateCcw, Rocket, ShieldCheck, Trash2, Undo2, X } from 'lucide-react'
 
 import { deletable, productionMove, useDeploymentActions } from '#/components/actions'
@@ -15,12 +15,16 @@ import { madeBy } from '#/components/deployments-table'
 import { PersonAvatar } from '#/components/project-logo'
 import { projectTitle } from '#/components/project-name'
 import { SourceView } from '#/components/source-view'
+import { FixWithAI } from '#/components/fix-with-ai'
 import { DeployStatus, Dot } from '#/components/status'
 import { Button } from '#/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '#/components/ui/dropdown-menu'
 import { createShareLink, q } from '#/lib/api'
 import { toast } from 'sonner'
 import { buildView, useBuildLog } from '#/lib/build'
+import { buildDefaults } from '#/lib/build-settings'
+import { missingValues } from '#/lib/build-hints'
+import { PRESETS } from '#/lib/presets'
 import type { BuildLine, BuildStep, Deployment } from '#/lib/data/types'
 import { ago, bytes, dateTime, ms, useNow } from '#/lib/format'
 import { cn } from '#/lib/utils'
@@ -52,6 +56,18 @@ function DeploymentPage() {
     ...q.deployment(project, id),
     refetchInterval: (query) => (inProgress(query.state.data?.deployment.status) ? 1_500 : false),
   })
+  // Once it ends or goes live, what the rest of the page shows of the project (its address, its icon) is read again.
+  const client = useQueryClient()
+  const standing = data ? `${data.deployment.status}:${data.deployment.current ? 1 : 0}` : ''
+  const seen = useRef(standing)
+  useEffect(() => {
+    if (seen.current && standing && seen.current !== standing) {
+      void client.invalidateQueries({ predicate: (query) => query.queryKey[0] !== 'deployment' })
+      // Another server may still answer from up to 5 s before (`routes` in state.ts), and the names are then kept a minute: read once more.
+      setTimeout(() => void client.invalidateQueries({ queryKey: ['project-names'] }), 6_000)
+    }
+    seen.current = standing
+  }, [standing, client])
   const now = useNow(data?.now ?? Date.now(), 1_000)
   // The project's production deployment, which decides between promote and rollback.
   const { data: all } = useQuery(q.deployments(project))
@@ -262,12 +278,13 @@ from preview{' '}
         )}
         </div>
         {d.status === 'error' && (
-          <div className="flex items-start gap-3 border-t bg-error-soft px-5 py-3.5 text-sm">
+          <div className="flex flex-wrap items-start gap-x-3 gap-y-2.5 border-t bg-error-soft px-5 py-3.5 text-sm">
             <CircleX className="mt-0.5 size-4 shrink-0 text-error" />
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1 basis-60">
               <p className="font-medium">{d.redeployOf && !d.remote ? 'Publishing failed' : 'The build failed'}</p>
               {d.error && <p className="mt-0.5 font-mono text-xs break-words text-muted-foreground">{d.error}</p>}
             </div>
+            <FixWithAI d={d} envKeys={record?.envKeys} className="max-sm:ml-7" />
           </div>
         )}
         {d.status === 'canceled' && (
@@ -322,7 +339,7 @@ from preview{' '}
       <div className="flex flex-col gap-4">
         <BuildSection d={d} now={now} />
 
-        <Section title="Deployment summary" defaultOpen right={<span className="text-xs text-muted-foreground">{d.runtime === 'static' ? 'Files only' : `${Object.keys(d.versions).length} regions`}</span>}>
+        <Section title="Deployment summary" defaultOpen right={<span className="text-xs text-muted-foreground">{d.runtime === 'static' ? 'Files only' : `${Object.keys(d.versions).length} ${Object.keys(d.versions).length === 1 ? 'region' : 'regions'}`}</span>}>
           <dl className="grid grid-cols-2 gap-x-6 gap-y-5 p-5 md:grid-cols-4">
             <Detail label={d.framework && d.framework !== 'Other' ? 'Framework' : 'Runtime'}>
               {next ? (
@@ -489,16 +506,64 @@ function BuildSection({ d, now }: { d: Deployment; now: number }) {
           {running ? 'Waiting for the first lines…' : "None of this build's lines reached forkrail."}
         </p>
       ) : (
-        <div className="grid gap-5 p-5 lg:grid-cols-[240px_minmax(0,1fr)]">
-          <ol className="relative self-start">
-            {view.steps.map((s, i) => (
-              <StepRow key={s.name} step={s} last={i === view.steps.length - 1} />
-            ))}
-          </ol>
-          <BuildLog lines={view.lines} building={running} />
-        </div>
+        <>
+          {d.status === 'error' && <MissingValuesHint d={d} lines={view.lines} />}
+          <div className="grid gap-5 p-5 lg:grid-cols-[240px_minmax(0,1fr)]">
+            <ol className="relative self-start">
+              {view.steps.map((s, i) => (
+                <StepRow key={s.name} step={s} last={i === view.steps.length - 1} />
+              ))}
+            </ol>
+            <BuildLog lines={view.lines} building={running} />
+          </div>
+        </>
       )}
     </Section>
+  )
+}
+
+/**
+ * A failed build whose tools asked for a key or token it didn't get (lib/build-hints.ts): where to
+ * add it, or, when the build script deploys something else first (a database's schema), how to
+ * build the app alone.
+ */
+function MissingValuesHint({ d, lines }: { d: Deployment; lines: BuildLine[] }) {
+  // The log's last lines, and the error the deployment ended with (it repeats the failing step's last words).
+  const names = missingValues([...lines.map((l) => l.text), d.error ?? ''])
+  if (!names.length) return null
+  const slug = PRESETS.find((p) => p.name === d.framework)?.slug
+  const own = slug ? buildDefaults(slug).own.build : ''
+  const link = 'font-medium text-foreground underline underline-offset-4 hover:no-underline'
+  return (
+    <div className="mx-5 mt-5 rounded-xl border border-warning/40 bg-warning-soft px-4 py-3 text-sm">
+      <p className="font-medium">
+        The build asked for {names.length === 1 ? 'a value' : 'values'} it didn’t get:{' '}
+        {names.map((n, i) => (
+          <span key={n}>
+            {i > 0 && ', '}
+            <code className="font-mono text-xs">{n}</code>
+          </span>
+        ))}
+      </p>
+      <p className="mt-1 text-muted-foreground">
+        Add {names.length === 1 ? 'it' : 'them'} in{' '}
+        <Link to="/projects/$project/environment-variables" params={{ project: d.project }} className={link}>
+          Environment Variables
+        </Link>{' '}
+        and redeploy. If the build script deploys something else first, such as a database or its schema, set a Build Command that only builds the app
+        {own ? (
+          <>
+            {' '}
+            (for example <code className="font-mono text-xs text-foreground">{own}</code>)
+          </>
+        ) : null}{' '}
+        in{' '}
+        <Link to="/projects/$project/settings" params={{ project: d.project }} search={{ section: 'build' }} hash="build-output" className={link}>
+          Build and Output Settings
+        </Link>
+        .
+      </p>
+    </div>
   )
 }
 

@@ -11,7 +11,7 @@
 
 import { useState, type ReactNode } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
+import { useInfiniteQuery, useQuery } from '#/lib/react-query'
 import { ArrowRight, Ban, BellOff, ChevronDown, ChevronRight, CircleDot, ListChecks, Radar, ShieldAlert, ShieldCheck, ShieldOff, Siren, SquareFunction, Zap, type LucideIcon } from 'lucide-react'
 
 import { q } from '#/lib/api'

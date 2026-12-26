@@ -8,7 +8,8 @@
 
 import { useRef, useState } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
-import { useInfiniteQuery, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
+import { useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
+import { useInfiniteQuery, useQuery } from '#/lib/react-query'
 import { Ellipsis, File as FileIcon, Folder, FolderOpen, Plus, Upload } from 'lucide-react'
 import { toast } from 'sonner'
 

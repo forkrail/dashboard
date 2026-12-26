@@ -1,6 +1,6 @@
 import { Suspense, useEffect, useState } from 'react'
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
-import { useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient, useSuspenseQuery } from '#/lib/react-query'
 import { Info, Loader2, RotateCcw } from 'lucide-react'
 import { toast } from 'sonner'
 
@@ -12,6 +12,7 @@ import { useDomainChange } from '#/components/dialogs'
 import { useProjectName } from '#/components/project-name'
 import { GitRepositoryCard, RootDirectoryCard } from '#/components/git-repository'
 import { FrameworkSelect } from '#/components/framework-select'
+import { BuildSettingsFields, buildSettingsReady } from '#/components/build-settings'
 import { BuiltWith } from '#/components/logos'
 import { ProtectionCards } from '#/components/protection'
 import { DeploymentSettingsCards } from '#/components/retention'
@@ -30,6 +31,7 @@ import { Switch } from '#/components/ui/switch'
 import { deleteProject, q, renameProject, saveFunctionSettings } from '#/lib/api'
 import { projectNameProblem } from '#/lib/git'
 import { AUTO, PRESETS, presetName } from '#/lib/presets'
+import { NO_BUILD_SETTINGS, cleanBuildSettings, type BuildSettings } from '#/lib/build-settings'
 import { changesProjects, membersOnly, useRole } from '#/lib/roles'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '#/components/ui/dialog'
 import type { FunctionSettings } from '#/lib/data/types'
@@ -136,7 +138,12 @@ function SettingsPage() {
             </>
           )}
 
-          {section === 'build' && data.functions && <BuildCards key={`build:${data.functions.framework ?? ''}`} project={project} f={data.functions} />}
+          {section === 'build' && data.functions && (
+            <>
+              <BuildCards key={`build:${data.functions.framework ?? ''}`} project={project} f={data.functions} />
+              <BuildOutputCard key={`output:${JSON.stringify(data.functions.build ?? null)}`} project={project} f={data.functions} />
+            </>
+          )}
 
           {section === 'functions' && data.functions && !site && <FunctionCards project={project} f={data.functions} regions={data.project.regions} />}
 
@@ -465,11 +472,75 @@ function BuildCards({ project, f }: { project: string; f: FunctionSettings }) {
   return (
     <SettingCard
       title="Framework Preset"
-      description="How the project is built and where its server starts. Detected from its files unless you choose one; a vercel.json `framework` wins over this."
+      description={
+        <>
+          How the project is built and where its server starts. Detected from its files unless you choose one; a vercel.json <code className="font-mono text-[0.92em]">framework</code> wins over this.
+        </>
+      }
       hint={hint}
       action={changesProjects(role) ? <SaveButton busy={saving} dirty={framework !== initial} onClick={() => void save()} /> : undefined}
     >
       <FrameworkSelect value={framework} onChange={setFramework} auto={detected ? null : production ? 'Detected at each deployment' : 'Detected at the first deployment'} />
+    </SettingCard>
+  )
+}
+
+/**
+ * Build and Output Settings: the build command, output folder and install command,
+ * each the framework preset's own until overridden, as Vercel's. A vercel.json
+ * key of the same name wins over each.
+ */
+function BuildOutputCard({ project, f }: { project: string; f: FunctionSettings }) {
+  const client = useQueryClient()
+  const role = useRole()
+  const { data: list } = useQuery(q.deployments(project))
+  const production = list?.deployments.find((d) => d.current)
+  const saved = f.build ?? NO_BUILD_SETTINGS
+  const [build, setBuild] = useState<BuildSettings>(saved)
+  const [saving, setSaving] = useState(false)
+  // The placeholders follow the preset chosen, else the one production was built with.
+  const found = f.production?.framework && f.production.framework !== 'Other' ? (PRESETS.find((p) => p.name === f.production?.framework)?.slug ?? null) : null
+  const preset = f.framework ?? found ?? AUTO
+  const dirty = JSON.stringify(cleanBuildSettings(build)) !== JSON.stringify(saved)
+  const allowed = changesProjects(role)
+
+  const save = async () => {
+    setSaving(true)
+    const next = cleanBuildSettings(build)
+    try {
+      const r = await saveFunctionSettings({ data: { project, build: next } })
+      if (!r.ok) {
+        toast.error("The build settings weren't saved", { description: r.error, duration: 15_000 })
+        return
+      }
+      client.setQueryData(q.settings(project).queryKey, (old) => (old ? { ...old, functions: old.functions && { ...old.functions, build: next } } : old))
+      void client.invalidateQueries({ queryKey: ['settings', project] })
+      toast.success('Build settings saved', {
+        description: 'The next deployment builds with them.',
+        action: production ? { label: 'Redeploy production', onClick: () => openDeploymentAction('redeploy', production) } : undefined,
+        duration: production ? 12_000 : undefined,
+      })
+    } catch (e) {
+      toast.error("The build settings weren't saved", { description: (e as Error).message, duration: 15_000 })
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <SettingCard
+      id="build-output"
+      title="Build and Output Settings"
+      description={
+        <>
+          How the project is built and which folder is served. Each is the framework preset&rsquo;s own unless you override it; a vercel.json <code className="font-mono text-[0.92em]">buildCommand</code>, <code className="font-mono text-[0.92em]">outputDirectory</code> or{' '}
+          <code className="font-mono text-[0.92em]">installCommand</code> wins over this.
+        </>
+      }
+      hint={allowed ? 'Applies from the next deployment or redeploy.' : membersOnly(role, 'changing build settings')}
+      action={allowed ? <SaveButton busy={saving} dirty={dirty && buildSettingsReady(build)} onClick={() => void save()} /> : undefined}
+    >
+      <BuildSettingsFields value={build} onChange={setBuild} preset={preset} disabled={!allowed || saving} idPrefix="settings-build" />
     </SettingCard>
   )
 }

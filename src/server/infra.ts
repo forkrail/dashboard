@@ -13,7 +13,7 @@ import { T4G } from '../lib/capacity.ts'
 import { REGION_PLACES } from '../lib/world.ts'
 import { HOME_REGION, cached, client } from './aws.ts'
 import { query } from './clickhouse.ts'
-import { diskGbMonth, machineHour } from './costs.ts'
+import { diskGbMonth, machineHour } from './prices.ts'
 import { accelerator, machines, regions } from './fleet.ts'
 import { certificates, routesNow, settings } from './state.ts'
 

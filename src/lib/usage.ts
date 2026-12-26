@@ -45,14 +45,44 @@ export const USAGE_ITEMS: UsageItemSpec[] = [
     price: 0.0000133334 * 3600, // the builder and control functions, per GB-second; the live bill adds their starts and scratch disk
   },
   {
+    key: 'jobs',
+    label: 'Queues and workflows',
+    group: 'functions',
+    fixed: false,
+    unit: 'operations',
+    rate: 'From $0.40 per million messages',
+    about: 'What your queues and workflows send, keep and read again: messages, the records behind them, and messages due later. The function time they start is in Function duration.',
+    price: 1.8 / 1e6, // about three message requests and a record written; the live bill prices each (lib/ledger.ts)
+  },
+  {
     key: 'transfer',
     label: 'Data transfer',
     group: 'transfer',
     fixed: false,
     unit: 'gb',
-    rate: '$0.09 per GB',
+    rate: 'From $0.09 per GB, by region',
     about: 'Everything sent out to whoever called your projects, as the network counted it: responses with their headers, encryption and connections.',
-    price: 0.09, // internet egress
+    price: 0.09, // internet egress in the US and Europe; the live bill prices each region (server/costs.ts)
+  },
+  {
+    key: 'function-transfer',
+    label: 'Sent by your functions',
+    group: 'transfer',
+    fixed: false,
+    unit: 'gb',
+    rate: 'From $0.09 per GB, by region',
+    about: 'What your functions send out to the internet themselves: the bodies of requests to other APIs, databases and storage elsewhere. What they receive is free.',
+    price: 0.09,
+  },
+  {
+    key: 'region-transfer',
+    label: 'Between regions',
+    group: 'transfer',
+    fixed: false,
+    unit: 'gb',
+    rate: 'From $0.02 per GB',
+    about: "Requests and responses passed between two regions' routers, when a function runs in another region than the one its caller came in at, and each deployment's code and files copied to your other regions.",
+    price: 0.02,
   },
   {
     key: 'network-transfer',
@@ -73,6 +103,27 @@ export const USAGE_ITEMS: UsageItemSpec[] = [
     rate: '$0.01 per GB, each way',
     about: 'Everything passing between the routers and your functions, as the routers counted it: requests and responses with their headers and encryption, and what your functions logged and called.',
     price: 0.01, // Lambda ↔ router, each direction
+  },
+  // The CDN, on an install that has one in front of its routers.
+  {
+    key: 'cdn-requests',
+    label: 'CDN requests',
+    group: 'content',
+    fixed: false,
+    unit: 'requests',
+    rate: 'From $1.00 per million, by where the caller is',
+    about: 'Requests that came in through the CDN, with the small function that routes each at the edge and the log line it leaves.',
+    price: 1.124 / 1e6,
+  },
+  {
+    key: 'cdn-transfer',
+    label: 'CDN transfer',
+    group: 'content',
+    fixed: false,
+    unit: 'gb',
+    rate: 'From $0.085 per GB, by where the caller is',
+    about: 'What the CDN sent to visitors, and the requests it carried on to your projects.',
+    price: 0.085,
   },
   // What the routers keep and serve again: pages and answers (ISR and cached responses) and optimized images.
   // Keeping a page costs nothing of its own: it's on the routers' disks, part of their fixed price, and the
@@ -125,8 +176,18 @@ export const USAGE_ITEMS: UsageItemSpec[] = [
     fixed: false,
     unit: 'gb',
     rate: 'From $0.023 per GB a month, by region',
-    about: "Everything kept for your projects, in each region: every deployment's code and source, sites' static files, build caches, archived logs and database backups.",
+    about: "Everything kept for your projects, in each region: every deployment's code and source, sites' static files, the files your apps store, build caches, archived logs and database backups.",
     price: 0.023, // object storage in us-east-1; the live bill prices each region, and the builder's images at $0.10
+  },
+  {
+    key: 'storage-requests',
+    label: 'Storage and key requests',
+    group: 'storage',
+    fixed: false,
+    unit: 'requests',
+    rate: 'From $0.40 per million',
+    about: 'Files read from and written to storage while serving your projects and their Files stores, and env vars opened with their encryption key each time a worker starts.',
+    price: 1.5 / 1e6, // reads, writes and keys together, roughly; the live bill prices each (lib/ledger.ts)
   },
   {
     key: 'database-requests',
@@ -148,17 +209,27 @@ export const USAGE_ITEMS: UsageItemSpec[] = [
     about: 'The records themselves, with their indexes, and the backups that can restore them to any second of the last 35 days.',
     price: 0.25 + 0.2, // table and indexes, and point-in-time recovery, per GB a month
   },
-  // The fixed items' prices here are a 30-day month of what forkrail runs today, for the sample data and for when the
-  // account can't be read; the live bill adds up what is running (server/costs.ts).
+  {
+    key: 'running',
+    label: 'Background work',
+    group: 'database',
+    fixed: false,
+    unit: 'mixed',
+    rate: 'Mostly within what is free every month',
+    about: "What forkrail does whether or not anyone visits: its functions' own logs, its queues being watched, the audit trail of changes, extra processor time on a busy machine, and reading your bill for this page.",
+    price: 0, // each part has its own price (server/upkeep.ts)
+  },
+  // The fixed items' prices here are a 30-day month of a new install in us-east-1, for when the account can't be read;
+  // the live bill adds up what is running (server/costs.ts).
   {
     key: 'routing',
     label: 'Request routing',
     group: 'platform',
     fixed: true,
     unit: 'days',
-    rate: '$35.10 a month',
+    rate: '$17.30 a month',
     about: 'The routers that take every request, in each region: their machines, disks and public addresses.',
-    price: 35.1, // 2 × t4g.small, each with a public address and an 8 GB disk
+    price: 17.3, // a t4g.small with a public address and a 20 GB disk
   },
   {
     key: 'network',
@@ -168,7 +239,7 @@ export const USAGE_ITEMS: UsageItemSpec[] = [
     unit: 'days',
     rate: '$25.20 a month',
     about: 'The two fixed addresses that bring each caller in at the nearest point of the global network.',
-    price: 25.2, // Global Accelerator, $0.025 an hour, and its two public addresses
+    price: 0, // $25.20 where there is one, which is up to the install: Global Accelerator, $0.025 an hour, and its two public addresses
   },
   {
     key: 'logs',
@@ -177,7 +248,7 @@ export const USAGE_ITEMS: UsageItemSpec[] = [
     fixed: true,
     unit: 'days',
     rate: '$31.79 a month',
-    about: 'The store behind logs, observability and this page: its machine, disk and public address.',
+    about: "The store behind logs, observability and this page: its machine, disk and public address, and the CDN's live log stream where there is one.",
     price: 31.79, // the analytics box: t4g.medium, a public address, 50 GB
   },
   {
@@ -186,9 +257,9 @@ export const USAGE_ITEMS: UsageItemSpec[] = [
     group: 'platform',
     fixed: true,
     unit: 'days',
-    rate: '$5.60 a month',
+    rate: '$5.20 a month',
     about: 'The small things with a monthly price: the keys your env var values are encrypted under, and the health check, alarms and metrics that watch the platform.',
-    price: 5.6, // 2 KMS keys, a Route 53 health check with HTTPS and latency, 2 alarms, 3 custom metrics
+    price: 5.2, // 5 KMS keys and 2 alarms
   },
   {
     key: 'other',
@@ -231,14 +302,23 @@ export function fixedMonthly(u: { items: Pick<UsageItem, 'fixed' | 'monthly'>[] 
   return fixed.every((i) => i.monthly != null) ? fixed.reduce((a, i) => a + (i.monthly ?? 0), 0) : undefined
 }
 
+/**
+ * What Concurrent compute took off an item, against a worker for every request
+ * (`UsageItem.alone`). Null when it has nothing to compare, or saved nothing.
+ */
+export function savedOn(i: Pick<UsageItem, 'usd' | 'alone'>) {
+  if (!i.alone || i.alone.usd <= i.usd) return null
+  return { without: i.alone.usd, usd: i.alone.usd - i.usd, share: (i.alone.usd - i.usd) / i.alone.usd, quantity: i.alone.quantity }
+}
+
 /** The bill's groups, in order. `short` names a group where room is tight (the by-day table); `closed` ones start folded. */
 export const USAGE_GROUPS: { key: UsageItem['group']; label: string; short?: string; note: string; closed?: boolean }[] = [
   { key: 'functions', label: 'Functions', note: 'Grows with traffic' },
   { key: 'transfer', label: 'Data transfer', note: 'Grows with traffic' },
   { key: 'content', label: 'Content, caching & optimization', short: 'Caching', note: 'Pages and images kept and served again' },
   { key: 'storage', label: 'Storage', note: 'Grows with what you deploy and keep' },
-  { key: 'database', label: 'Database', note: 'Grows with how often records are read and written', closed: true },
-  { key: 'platform', label: 'Platform', note: 'Fixed, shared by every project', closed: true },
+  { key: 'database', label: "The platform's own use", short: 'Platform', note: 'Shared by every project', closed: true },
+  { key: 'platform', label: 'Fixed costs', short: 'Fixed', note: 'The same every month, whatever the traffic', closed: true },
 ]
 
 const whole = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 })
@@ -264,14 +344,18 @@ export function usageQuantity(unit: UsageUnit, q: number) {
       return `${q < 10_000 ? whole.format(q) : short.format(q)} ${Math.round(q) === 1 ? 'resize' : 'resizes'}`
     case 'gb':
       return q > 0 && q < 0.1 ? `${digits(q * 1024)} MB` : `${digits(q)} GB`
+    case 'operations':
+      return `${q < 10_000 ? whole.format(q) : short.format(q)} ${Math.round(q) === 1 ? 'operation' : 'operations'}`
     case 'days':
       return `${q.toFixed(1)} days`
+    case 'mixed':
+      return ''
   }
 }
 
 /** What the unit is called in a heading or a switch: "GB-hours", "Invocations", "GB". */
 export function usageUnitName(unit: UsageUnit) {
-  return { 'gb-hours': 'GB-hours', invocations: 'Invocations', gb: 'GB', days: 'Days', requests: 'Requests', images: 'Resizes' }[unit]
+  return { 'gb-hours': 'GB-hours', invocations: 'Invocations', gb: 'GB', days: 'Days', requests: 'Requests', images: 'Resizes', operations: 'Operations', mixed: '' }[unit]
 }
 
 /* ── periods, date ranges & filters ──────────────────────────── */
@@ -549,7 +633,7 @@ export function filterUsage(base: Usage, env: UsageEnv = 'all', projects: string
 
   const specByKey = new Map(USAGE_ITEMS.map((s) => [s.key, s]))
 
-  // Rebuild items: keep fixed platform items untouched; omit shared database items; aggregate metered items from slices.
+  // Rebuild items: keep fixed items untouched; omit the platform's own use; aggregate metered items from slices.
   const items: UsageItem[] = []
   for (const orig of base.items) {
     if (orig.fixed) {
@@ -680,4 +764,23 @@ export function filterUsage(base: Usage, env: UsageEnv = 'all', projects: string
     env,
     selectedProjects: selectedList,
   }
+}
+
+/** An item's use and cost by project in the page's scope, day by day, the most used first. Empty for what isn't split by project. */
+export function usageByProject(u: Usage, item: string): { project: string; quantity: number; usd: number; daily: number[]; dailyQuantity: number[] }[] {
+  const env = u.env ?? 'all'
+  const selected = u.selectedProjects?.length ? new Set(u.selectedProjects) : null
+  const out = new Map<string, { project: string; quantity: number; usd: number; daily: number[]; dailyQuantity: number[] }>()
+  for (const s of u.slices ?? []) {
+    if (s.item !== item || (env !== 'all' && s.env !== env) || (selected && !selected.has(s.project))) continue
+    const row = out.get(s.project) ?? { project: s.project, quantity: 0, usd: 0, daily: u.days.map(() => 0), dailyQuantity: u.days.map(() => 0) }
+    out.set(s.project, row)
+    for (let d = 0; d < u.days.length; d++) {
+      row.daily[d] += s.daily[d] ?? 0
+      row.dailyQuantity[d] += s.dailyQuantity[d] ?? 0
+      row.usd += s.daily[d] ?? 0
+      row.quantity += s.dailyQuantity[d] ?? 0
+    }
+  }
+  return [...out.values()].filter((p) => p.quantity > 0 || p.usd > 0).sort((a, b) => b.quantity - a.quantity || b.usd - a.usd || a.project.localeCompare(b.project))
 }

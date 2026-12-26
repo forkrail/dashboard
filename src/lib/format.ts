@@ -11,6 +11,8 @@ export const num = (n: number) => nf.format(Math.round(n))
 export const compact = (n: number) => (n < 10_000 ? nf.format(Math.round(n)) : compactNf.format(n))
 export const usd = (n: number) => usdNf.format(n)
 export const usdShort = (n: number) => (Math.abs(n) >= 100 ? usdWhole.format(n) : usdNf.format(n))
+/** Dollars, exact: a cost too small for a cent still shows as something. */
+export const money = (n: number) => (n > 0 && n < 0.005 ? '<$0.01' : usd(n))
 export const pct = (n: number, digits = 1) => `${n.toFixed(digits)}%`
 /** A rate that may be tiny: 0%, <0.01%, then two decimals. */
 export const rate = (n: number) => (n === 0 ? '0%' : n < 0.01 ? '<0.01%' : `${n.toFixed(2)}%`)

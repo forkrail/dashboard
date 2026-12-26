@@ -1,5 +1,5 @@
 import { createContext, use, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '#/lib/react-query'
 import { useRouter, useRouterState } from '@tanstack/react-router'
 import { Crosshair, EyeOff, X } from 'lucide-react'
 import { toast } from 'sonner'

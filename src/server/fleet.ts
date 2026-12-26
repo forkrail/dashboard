@@ -13,6 +13,9 @@ import {
   ListListenersCommand,
 } from '@aws-sdk/client-global-accelerator'
 
+import { KMSClient, ListAliasesCommand } from '@aws-sdk/client-kms'
+
+import { FUNCTION_REGIONS } from '../lib/regions.ts'
 import { HOME_REGION, cached, client } from './aws.ts'
 import { settings } from './state.ts'
 
@@ -29,9 +32,44 @@ export type Machine = {
   diskGb: number | null
 }
 
-/** The regions forkrail runs in: home first. */
+/** The regions with routers: home first. */
 export async function regions(): Promise<string[]> {
   return [...new Set([HOME_REGION, ...((await settings()).regions ?? [])])]
+}
+
+/** One of forkrail's encryption keys. */
+export type OwnKey = { region: string; alias: string; since: number }
+
+/**
+ * forkrail's keys, in every region it may be in. A region set up for functions
+ * alone has no router, and is in no list: its own key for env var values says
+ * it's there (crates/cli/src/regions.rs `prepare`). A region that doesn't
+ * answer, such as one the account hasn't turned on, has none.
+ */
+export const ownKeys = cached(
+  60 * 60_000,
+  async (): Promise<OwnKey[]> => {
+    const all = new Set([...(await regions()), ...FUNCTION_REGIONS.map((r) => r.region)])
+    const found = await Promise.all(
+      [...all].map(async (region) => {
+        const mine: OwnKey[] = []
+        let marker: string | undefined
+        do {
+          const page = await client(KMSClient, region).send(new ListAliasesCommand({ Marker: marker, Limit: 100 }))
+          for (const a of page.Aliases ?? []) if (a.AliasName?.startsWith('alias/forkrail')) mine.push({ region, alias: a.AliasName, since: a.CreationDate?.getTime() ?? 0 })
+          marker = page.Truncated ? page.NextMarker : undefined
+        } while (marker)
+        return mine
+      }).map((r) => r.catch(() => [])),
+    )
+    return found.flat()
+  },
+  6 * 60 * 60_000,
+)
+
+/** Every region forkrail keeps something in: those with routers, and those set up for functions alone. */
+export async function places(): Promise<string[]> {
+  return [...new Set([...(await regions()), ...(await ownKeys().catch(() => [])).map((k) => k.region)])]
 }
 
 /** forkrail's machines by instance id. Terminated ones are left out. */

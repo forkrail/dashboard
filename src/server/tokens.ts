@@ -70,7 +70,7 @@ export function cleanName(name: unknown): string {
 export class TooManyLogins extends Error {}
 
 /** A person, their membership and the team, if they're still a member. */
-async function memberOf(userId: number) {
+export async function memberOf(userId: number) {
   const [user, member, team] = await getMany([keys.user(userId), keys.member(userId), keys.team])
   return user && member ? { user, member, team } : null
 }

@@ -6,7 +6,7 @@
  */
 
 import { useEffect, useState, type ReactNode } from 'react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '#/lib/react-query'
 import { Activity, BarChart3, Ellipsis, Loader2, Plus } from 'lucide-react'
 import { toast } from 'sonner'
 

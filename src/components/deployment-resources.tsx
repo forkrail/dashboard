@@ -8,7 +8,7 @@
  */
 
 import { useState, type ReactNode } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery } from '#/lib/react-query'
 import { ChevronDown, Cloud, ExternalLink, Loader2 } from 'lucide-react'
 
 import { q } from '#/lib/api'

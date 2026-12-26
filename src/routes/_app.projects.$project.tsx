@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import { Outlet, createFileRoute, redirect, useHydrated, useNavigate, useRouter } from '@tanstack/react-router'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery } from '#/lib/react-query'
 
 import { NotFoundPage } from '#/components/common'
 import { idOfTitle } from '#/components/project-name'

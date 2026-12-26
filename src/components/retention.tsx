@@ -8,7 +8,7 @@
 
 import { useMemo, useState } from 'react'
 import { Link } from '@tanstack/react-router'
-import { useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient, useSuspenseQuery } from '#/lib/react-query'
 import { ArchiveRestore, ChevronDown, Clock, Loader2, Rocket, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 

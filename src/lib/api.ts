@@ -33,6 +33,7 @@ import {
 } from './notify'
 import { MAX_INFLIGHT } from './concurrency'
 import { isPreset } from './presets'
+import { buildSettingProblem, buildSettingsRequest, type BuildSettings } from './build-settings'
 import { awsRegions, functionRegion } from './regions'
 import { checkSkewChange } from './skew'
 import {
@@ -494,7 +495,9 @@ export const fetchShell = createServerFn({ method: 'GET' }).handler(async () => 
   const me = t.members.find((m) => m.handle.toLowerCase() === viewer.login.toLowerCase())
   const user: Member = src.sample ? t.members[0] : { ...me, handle: viewer.login, name: viewer.name, github: viewer.login, role, joinedAt: me?.joinedAt ?? 0, avatar: viewer.avatar ?? me?.avatar ?? null }
   const people = t.members.map((m) => ({ handle: m.handle, name: m.name, avatar: m.avatar ?? null }))
-  return { now: Date.now(), team: t.team, teams: [t.team], user, people, sample: src.sample }
+  // Where this dashboard is, for the commands and addresses its pages show (`forkrail login …`, the MCP server's).
+  const [{ getRequest }, { originOf }] = await Promise.all([import('@tanstack/react-start/server'), import('../server/auth.ts')])
+  return { now: Date.now(), team: t.team, teams: [t.team], user, people, sample: src.sample, dashboard: originOf(getRequest()) }
 })
 
 export const fetchDomains = createServerFn({ method: 'GET' })
@@ -1091,23 +1094,42 @@ export const fetchRegionStatus = createServerFn({ method: 'GET' })
  * the default. Requests per instance (`maxInflight`) applies at once instead.
  */
 export const saveFunctionSettings = createServerFn({ method: 'POST' })
-  .validator((d: { project: string; memoryMb?: number | null; maxDurationS?: number | null; concurrent?: boolean | null; maxInflight?: number | null; framework?: string | null }) => ({
+  .validator((d: { project: string; memoryMb?: number | null; maxDurationS?: number | null; concurrent?: boolean | null; maxInflight?: number | null; framework?: string | null; build?: BuildSettings }) => ({
     project: checked(d.project, PROJECT, 'project'),
     memoryMb: setting(d.memoryMb, 128, 10_240, 'Memory'),
     maxDurationS: setting(d.maxDurationS, 1, 900, 'Max duration'),
     concurrent: d.concurrent === undefined || d.concurrent === null || typeof d.concurrent === 'boolean' ? d.concurrent : undefined,
     maxInflight: setting(d.maxInflight, MAX_INFLIGHT.MIN, MAX_INFLIGHT.MAX, 'Requests per instance'),
     framework: preset(d.framework),
+    // All three together, each a value or null for the framework's own.
+    build: d.build === undefined ? undefined : buildSettingsRequest(buildSettingsOf(d.build)),
   }))
   // Concurrent compute goes as `fluid`, the key control and the project's file keep it under.
   .handler(async ({ data }) => {
-    const r = await act({ action: 'settings', project: data.project, memory_mb: data.memoryMb, max_duration_s: data.maxDurationS, fluid: data.concurrent, max_inflight: data.maxInflight, framework: data.framework })
+    const r = await act({ action: 'settings', project: data.project, memory_mb: data.memoryMb, max_duration_s: data.maxDurationS, fluid: data.concurrent, max_inflight: data.maxInflight, framework: data.framework, ...data.build })
     // A control function from before the setting ignores it, and answers without it.
     if (r.ok && data.maxInflight !== undefined && !(r.result && typeof r.result === 'object' && 'max_inflight' in r.result)) {
       return { ok: false as const, error: "This install's control function is older than requests per instance, so that didn't change: release forkrail's backend, then save again." }
     }
+    if (r.ok && data.build !== undefined && !(r.result && typeof r.result === 'object' && 'build_command' in r.result)) {
+      return { ok: false as const, error: "This install's control function is older than Build and Output Settings, so they didn't change: release forkrail's backend, then save again." }
+    }
     return r
   })
+
+/** Build and Output Settings as sent: each a string or null (the framework's own), checked by the control function's rules. */
+function buildSettingsOf(d: unknown): BuildSettings {
+  const o = (d && typeof d === 'object' ? d : {}) as Record<string, unknown>
+  const one = (key: keyof BuildSettings): string | null => {
+    const v = o[key]
+    if (v === undefined || v === null) return null
+    if (typeof v !== 'string') throw new Error(`${key}: a string or null`)
+    const problem = buildSettingProblem(key, v)
+    if (problem) throw new Error(problem)
+    return v
+  }
+  return { buildCommand: one('buildCommand'), outputDirectory: one('outputDirectory'), installCommand: one('installCommand') }
+}
 
 /**
  * Where a change goes: its targets, or with `branch`, that Git branch's
@@ -1164,19 +1186,34 @@ export const fetchGitRepos = createServerFn({ method: 'GET' })
   .handler(async ({ data }) => (await source('member')).gitRepos(data.query, data.fresh, (await asker()).login))
 
 /**
+ * A repository's folders on `branch` (its default if not given), with the apps
+ * in them and the one to fill in as the root directory. For members, and only
+ * the repositories `fetchGitRepos` lists.
+ */
+export const fetchGitFolders = createServerFn({ method: 'GET' })
+  .validator((d: { repo: string; branch?: string }) => ({ repo: checked(d.repo, REPO, 'repository'), branch: optional(d.branch, 255, 'branch') }))
+  .handler(async ({ data }) => (await source('member')).gitFolders(data.repo, data.branch, (await asker()).login))
+
+/**
  * Connect a project to a repository: every push deploys from then on, `branch`
  * (the repository's default if not given) to production and any other branch to
- * a preview. Asked again for a connected project, it changes the branch or the
- * root directory.
+ * a preview. Asked again for a connected project, it changes the branch, the
+ * root directory or `workspace`, which is off unless sent: say it again with any
+ * change, or it goes.
  */
 export const connectGitRepo = createServerFn({ method: 'POST' })
-  .validator((d: { project: string; repo: string; branch?: string; root?: string }) => ({
-    project: checked(d.project, PROJECT, 'project'),
-    repo: checked(d.repo, REPO, 'repository'),
-    branch: optional(d.branch, 255, 'branch'),
-    root: optional(d.root, 200, 'root directory'),
-  }))
-  .handler(({ data }) => act({ action: 'git_connect', project: data.project, repo: data.repo, branch: data.branch, root: data.root }))
+  .validator((d: { project: string; repo: string; branch?: string; root?: string; workspace?: boolean }) => {
+    const root = optional(d.root, 200, 'root directory')
+    return {
+      project: checked(d.project, PROJECT, 'project'),
+      repo: checked(d.repo, REPO, 'repository'),
+      branch: optional(d.branch, 255, 'branch'),
+      root,
+      // The rest of the repository with the root directory's builds: only with one.
+      workspace: d.workspace === true && !!root,
+    }
+  })
+  .handler(({ data }) => act({ action: 'git_connect', project: data.project, repo: data.repo, branch: data.branch, root: data.root, workspace: data.workspace }))
 
 /** Stop deploying a project from its repository. Its deployments stay. */
 export const disconnectGitRepo = createServerFn({ method: 'POST' })
@@ -1199,20 +1236,24 @@ function newName(name: unknown): string {
 }
 
 export const createProjectFromRepo = createServerFn({ method: 'POST' })
-  .validator((d: { project: string; repo: string; branch?: string; root?: string; env?: Record<string, string>; framework?: string }) => {
+  .validator((d: { project: string; repo: string; branch?: string; root?: string; workspace?: boolean; env?: Record<string, string>; framework?: string } & Partial<BuildSettings>) => {
     const entries = Object.entries(d.env ?? {})
     if (entries.length > 200) throw new Error('At most 200 variables at once')
     for (const [k, v] of entries) {
       checked(k, ENV_KEY, 'variable name')
       if (typeof v !== 'string' || !v || v.length > MAX_ENV_VALUE) throw new Error(`${k}: a value of 1 to 65,536 characters`)
     }
+    const root = optional(d.root, 200, 'root directory')
     return {
       project: newName(d.project),
       repo: checked(d.repo, REPO, 'repository'),
       branch: optional(d.branch, 255, 'branch'),
-      root: optional(d.root, 200, 'root directory'),
+      root,
+      workspace: d.workspace === true && !!root,
       env: Object.fromEntries(entries),
       framework: preset(d.framework) ?? undefined,
+      // Each the framework's own unless set (lib/build-settings.ts); the control function checks them again.
+      ...buildSettingsRequest(buildSettingsOf(d)),
     }
   })
   .handler(async ({ data }) => {
@@ -1679,6 +1720,8 @@ export const q = {
   /** Kept a minute, as the control function keeps GitHub's answer; `fresh` asks GitHub again. */
   gitRepos: (query: string, fresh = false) =>
     queryOptions({ queryKey: ['git-repos', query], queryFn: () => fetchGitRepos({ data: { query, fresh } }), staleTime: 60_000, retry: false }),
+  gitFolders: (repo: string, branch: string) =>
+    queryOptions({ queryKey: ['git-folders', repo, branch], queryFn: () => fetchGitFolders({ data: { repo, branch } }), staleTime: 60_000, retry: false }),
   /** A deployment's files never change. */
   sourceList: (id: string) => queryOptions({ queryKey: ['source', id], queryFn: () => fetchSourceList({ data: { id } }), staleTime: Infinity, retry: false }),
   /** A deployment's static files never change. */

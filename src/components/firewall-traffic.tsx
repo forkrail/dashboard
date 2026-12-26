@@ -11,7 +11,7 @@
 
 import { useState, type ReactNode } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery } from '#/lib/react-query'
 import { Ban, Check, Copy, Ellipsis, Gauge, Loader2, Search } from 'lucide-react'
 
 import { q } from '#/lib/api'

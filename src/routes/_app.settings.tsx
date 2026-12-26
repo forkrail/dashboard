@@ -27,6 +27,7 @@ function TeamSettings() {
             { label: 'Webhooks', to: '/settings/webhooks' },
             { label: 'Deployments', to: '/settings/deployments' },
             { label: 'Integrations', to: '/settings/integrations' },
+            { label: 'Agents & CLI', to: '/settings/agents' },
             { label: 'Updates', to: '/settings/updates' },
           ]}
         />

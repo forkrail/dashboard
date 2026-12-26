@@ -6,7 +6,7 @@
 
 import * as fx from '../lib/data/fixtures.ts'
 import { monthCost } from '../lib/allowances.ts'
-import type { BuildLogLine, BuildLogPage, Domain, DomainPlan, FunctionSettings, GitRepos, LineFilters, LogFilters, LogUpdate, ProjectRef, Range, RegionSettings, RegionStatus, RequestLog, ScheduleList, ScheduleRun, ScheduleStats, SourceFile, SourceListing, UsageQuery } from '../lib/data/types.ts'
+import type { BuildLogLine, BuildLogPage, Domain, DomainPlan, FunctionSettings, GitFolders, GitRepos, LineFilters, LogFilters, LogUpdate, ProjectRef, Range, RegionSettings, RegionStatus, RequestLog, ScheduleList, ScheduleRun, ScheduleStats, SourceFile, SourceListing, UsageQuery } from '../lib/data/types.ts'
 import { awsRegions, FUNCTION_REGIONS } from '../lib/regions.ts'
 import { OWN_PROJECT } from './own.ts'
 import { LAST_RUNS, LAST_RUNS_DAYS, RUNS_PAGE, type RunsQuery, detailWindow, fillBuckets, runFailed, runSkipped } from '../lib/schedules.ts'
@@ -270,6 +270,7 @@ export async function settings(name: string, now: number) {
     concurrent: project.concurrent,
     maxInflight: sampleInflight.get(name) ?? null,
     framework: null,
+    build: { buildCommand: null, outputDirectory: null, installCommand: null },
     production: { id: project.production, memoryMb: project.memoryMb, maxDurationS: project.maxDurationS, concurrent: project.concurrent, framework: fx.getDeployment(name, project.production, now)?.framework },
     pinned: { memoryMb: null, maxDurationS: null, concurrent: null },
     skew: fx.skewOf(name),
@@ -374,6 +375,29 @@ export async function gitRepos(query: string, _fresh: boolean, _actor: string): 
     repos,
     total: repos.length,
   }
+}
+
+/** `maya/dashboard` is a monorepo of several apps; the others are one app each. */
+export async function gitFolders(repo: string, branch: string | undefined, _actor: string): Promise<GitFolders> {
+  const at = { branch: branch ?? 'main', complete: true }
+  if (repo === 'maya/dashboard') {
+    return {
+      ...at,
+      root: 'apps/web',
+      apps: [
+        { folder: 'apps/admin', framework: 'vite', name: 'Vite' },
+        { folder: 'apps/docs', framework: 'astro', name: 'Astro' },
+        { folder: 'apps/web', framework: 'nextjs', name: 'Next.js' },
+        { folder: 'services/api', framework: 'fastapi', name: 'FastAPI' },
+      ],
+      folders: [
+        ...['apps', 'apps/admin', 'apps/admin/src', 'apps/docs', 'apps/docs/src', 'apps/docs/src/content', 'apps/web', 'apps/web/app', 'apps/web/components', 'apps/web/public'],
+        ...['packages', 'packages/config', 'packages/ui', 'packages/ui/src', 'scripts', 'services', 'services/api', 'services/api/app', 'services/api/tests'],
+      ],
+    }
+  }
+  if (repo === 'maya/docs') return { ...at, root: '', apps: [{ folder: '', framework: 'astro', name: 'Astro' }], folders: ['public', 'src', 'src/content', 'src/pages'] }
+  return { ...at, root: '', apps: [{ folder: '', framework: 'fastapi', name: 'FastAPI' }], folders: ['app', 'app/routers', 'tests'] }
 }
 
 /** A sample deployment's static files, made up from its summary. */

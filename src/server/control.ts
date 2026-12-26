@@ -66,6 +66,10 @@ export type ControlRequest =
       /** With concurrent compute on, requests per worker (2-50), null the router's default: applied at once to the deployments running concurrent compute (crates/cli/src/project.rs). Answered with `max_inflight` by a control function that knows it. */
       max_inflight?: number | null
       framework?: string | null
+      /** Build and Output Settings (crates/cli/src/build_settings.rs): a command or folder ("" runs no command), null for the framework's own. Answered with them by a control function that knows them. */
+      build_command?: string | null
+      output_directory?: string | null
+      install_command?: string | null
       auto_assign_domains?: boolean | null
       /** Skew protection (crates/cli/src/skew.rs), applied at once: null max age is the default, null threshold none. */
       skew_protection?: boolean
@@ -93,9 +97,24 @@ export type ControlRequest =
   | { action: 'source_list'; id: string }
   | { action: 'source_file'; id: string; path: string }
   | { action: 'git_repos'; query?: string; fresh?: boolean }
-  | { action: 'git_connect'; project: string; repo: string; branch?: string; root?: string }
+  | { action: 'git_folders'; repo: string; branch?: string }
+  | { action: 'git_connect'; project: string; repo: string; branch?: string; root?: string; workspace?: boolean }
   | { action: 'git_disconnect'; project: string }
-  | { action: 'project_create'; project: string; repo: string; branch?: string; root?: string; env?: Record<string, string>; framework?: string }
+  | {
+      action: 'project_create'
+      project: string
+      repo: string
+      branch?: string
+      root?: string
+      /** Builds of `root` get the rest of the repository too (crates/cli/src/connect.rs `GitLink::workspace`). */
+      workspace?: boolean
+      env?: Record<string, string>
+      framework?: string
+      /** Build and Output Settings; null or absent for the framework's own. */
+      build_command?: string | null
+      output_directory?: string | null
+      install_command?: string | null
+    }
   | { action: 'project_new'; project: string; template?: string }
   | { action: 'project_delete'; project: string }
   /**
@@ -309,7 +328,7 @@ export type DomainView = {
 /** The requests that change something at someone's asking. */
 export type ActRequest = Exclude<
   ControlRequest,
-  { action: 'source_list' | 'source_file' | 'git_repos' | 'git_push' | 'git_branch_deleted' | 'git_pull_request' | 'upload_url' | 'deploy' | 'project_create' | 'project_new' | 'project_delete' | 'deploy_hook' }
+  { action: 'source_list' | 'source_file' | 'git_repos' | 'git_folders' | 'git_push' | 'git_branch_deleted' | 'git_pull_request' | 'upload_url' | 'deploy' | 'project_create' | 'project_new' | 'project_delete' | 'deploy_hook' }
 >
 
 /** How something was asked for: a button here, or the person's terminal through the API (`api-v1.ts`). */

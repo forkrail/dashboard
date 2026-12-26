@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
-import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useQuery, useQueryClient } from '#/lib/react-query'
 import { Cloud, CornerDownRight, GitBranch, Globe, Loader2, Server } from 'lucide-react'
 import { toast } from 'sonner'
 

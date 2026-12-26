@@ -6,7 +6,7 @@
  */
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { keepPreviousData, useInfiniteQuery, useSuspenseQuery } from '@tanstack/react-query'
+import { keepPreviousData, useInfiniteQuery, useSuspenseQuery } from '#/lib/react-query'
 import { useHydrated } from '@tanstack/react-router'
 import { ArrowRight, CornerDownRight, Download, Ellipsis, FileUp, Loader2, Plus, Search, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'

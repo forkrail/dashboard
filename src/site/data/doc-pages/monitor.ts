@@ -52,7 +52,7 @@ export const MONITOR_PAGES: DocPage[] = [
             items: [
               '**Logs** (team or project): requests by default; switch to **All traffic** to include server functions and app output. Filter by status, type, method, domain, deployment, path or text, and open a request to see its timeline, function run, outgoing calls and output.',
               '**Observability**: charts for requests, functions (duration, memory, cold starts), middleware, cache hits and external APIs, over any time range.',
-              '**Usage**: requests, function time, transfer and cost per project, from the routers’ count and from AWS’s bill.',
+              '**Usage**: everything the install costs you, by item, project and day. What’s fixed is apart from what grows with use, and function duration and invocations show what Concurrent compute saved.',
             ],
           },
         ],

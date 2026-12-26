@@ -1,0 +1,32 @@
+---
+import Base from '../../layouts/Base.astro'
+import { day, minutes, published, tagsOf, type Post } from '../../posts'
+
+export async function getStaticPaths() {
+  const posts = await published()
+  return tagsOf(posts).map(([tag]) => ({ params: { tag }, props: { posts: posts.filter((p) => p.data.tags.includes(tag)) } }))
+}
+
+const { tag } = Astro.params
+const { posts } = Astro.props as { posts: Post[] }
+---
+
+<Base title={`#${tag}`}>
+  <section class="hero small">
+    <p class="kicker"><a href="/">Field Notes</a> · tag</p>
+    <h1>#{tag}</h1>
+    <p class="lede">{posts.length} {posts.length === 1 ? 'post' : 'posts'}</p>
+  </section>
+  <section class="list">
+    {posts.map((post) => (
+      <a class="row" href={`/posts/${post.id}/`}>
+        <span class="date">{day(post.data.date)}</span>
+        <span>
+          <span class="row-title">{post.data.title}</span>
+          <span class="row-desc">{post.data.description}</span>
+        </span>
+        <span class="mins">{minutes(post)} min</span>
+      </a>
+    ))}
+  </section>
+</Base>

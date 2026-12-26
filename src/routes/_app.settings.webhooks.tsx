@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { createFileRoute } from '@tanstack/react-router'
-import { useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient, useSuspenseQuery } from '#/lib/react-query'
 import { ChevronDown, Ellipsis, Loader2, Plus, Search, Send, Webhook as WebhookIcon } from 'lucide-react'
 import { toast } from 'sonner'
 

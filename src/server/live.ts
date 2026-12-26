@@ -5,7 +5,7 @@
  */
 
 import { roster } from './people.ts'
-import type { Deployment, Framework, GitRepos, LineFilters, LogFilters, ProjectRef, ProjectSummary, Range, RegionStatus, RequestLog, ScheduleList, ScheduleRun, SourceFile, SourceListing, Usage, UsageQuery } from '../lib/data/types.ts'
+import type { Deployment, Framework, GitFolders, GitRepos, LineFilters, LogFilters, ProjectRef, ProjectSummary, Range, RegionStatus, RequestLog, ScheduleList, ScheduleRun, SourceFile, SourceListing, Usage, UsageQuery } from '../lib/data/types.ts'
 import { OWN_PROJECT } from './own.ts'
 import type { RunsQuery } from '../lib/schedules.ts'
 import { monthCost } from '../lib/allowances.ts'
@@ -434,7 +434,11 @@ type CreatedProject = { project: string; git: { repo: string; production_branch:
  * branch building at once. The values go to the control function and are never
  * sent back.
  */
-export async function createProject(request: { project: string; repo: string; branch?: string; root?: string; env: Record<string, string> }, actor: string, role?: Role) {
+export async function createProject(
+  request: { project: string; repo: string; branch?: string; root?: string; workspace?: boolean; env: Record<string, string>; framework?: string; build_command?: string | null; output_directory?: string | null; install_command?: string | null },
+  actor: string,
+  role?: Role,
+) {
   const result = await control<CreatedProject>({ action: 'project_create', ...request }, actor, 'dashboard', role)
   st.refresh()
   if (!result.ok) return { ok: false as const, error: result.error }
@@ -494,6 +498,13 @@ export async function gitRepos(query: string, fresh: boolean, actor: string): Pr
     repos: l.repos.map((x) => ({ id: x.id, fullName: x.full_name, private: x.private, defaultBranch: x.default_branch, pushedAt: x.pushed_at ? Date.parse(x.pushed_at) : null, url: x.html_url })),
     total: l.total,
   }
+}
+
+/** A repository's folders and the apps in them; the control function keeps a commit's a while. */
+export async function gitFolders(repo: string, branch: string | undefined, actor: string): Promise<GitFolders> {
+  const r = await control<GitFolders>({ action: 'git_folders', repo, branch }, actor)
+  if (!r.ok) throw new Error(r.error)
+  return r.result
 }
 
 /** A deployment's files; they never change, so each listing is kept a while (for whoever asks next, too). */
