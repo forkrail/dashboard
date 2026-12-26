@@ -325,6 +325,29 @@ up. A run asked for here is waited for every 3 s until its line arrives
 logs once its range has runs, and takes `?schedule=`, `?request=&at=` (opens
 that request), `?q=` and `?range=` from links.
 
+## Workflows and queues
+
+A project's Workflows item (`components/workflows-view.tsx`) has two tabs.
+Workflows lists the runs of the last 30 days of functions marked
+`'use workflow'` (the `workflow` package), each with a strip of its steps,
+and a run's page tells it step by step, with Cancel run and Run again.
+Queues lists the topics its deployments send to with `@vercel/queue` (the
+consumers production's `vercel.json` sets, and any topic with messages in the
+last 7 days), and a topic's page shows its consumers and the messages given up
+on, which Send again puts back on the line.
+
+Everything is read from what the routers record: `forkrail.workflow_events`,
+`forkrail.queue_events` and the deliveries in `forkrail.requests` (entry
+`queue`), in `server/workflow-read.ts` and `server/queue-read.ts`, which do
+no I/O so the tests run them. `server/jobs.ts` reads, and asks the control
+function for what changes: `queues` (`gave_up`, `resend`) and `workflows`
+(`cancel`, `rerun`, on the deployment the run ran on). One op type for all of
+it (`lib/jobs.ts` `JobsOp`, `jobsOp` in `lib/jobs-api.ts`); the CLI signed in
+sends the same ops to `POST /api/v1/jobs`, and `forkrail --aws queues …`
+makes the same reads itself (`crates/cli/src/jobs.rs`). Anyone looks;
+sending again, cancelling and running again are a member's
+(`server/roles.ts`). A run's data is kept until 7 days after it ends.
+
 ## Firewall
 
 A project's Firewall tab has five pages (`components/firewall-*.tsx`, the

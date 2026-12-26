@@ -15,7 +15,12 @@ import { HOME_REGION, credentials } from './aws.ts'
 import type { ProtectionOp } from './protection.ts'
 import type { RetentionOp } from '../lib/retention.ts'
 import type { SpendOp } from '../lib/spend.ts'
+import type { DbOp } from '../lib/databases.ts'
+import type { EdgeConfigOp } from '../lib/edge-config.ts'
+import type { FilesOp } from '../lib/files.ts'
+import type { DrainsOp } from '../lib/drains.ts'
 import type { UpgradeOp } from '../lib/updates.ts'
+import type { QueuesOp, WorkflowsOp } from '../lib/jobs.ts'
 import type { Role } from './accounts.ts'
 
 const FUNCTION = process.env.FORKRAIL_CONTROL_FUNCTION ?? 'forkrail-control'
@@ -118,8 +123,20 @@ export type ControlRequest =
   | ({ action: 'cache' } & CacheOp)
   /** Spend protection: the install's budget, projects' own, pauses and resumes (crates/cli/src/spend.rs `SpendOp`); an owner's but `get`. */
   | ({ action: 'spend' } & SpendOp)
+  /** Databases at providers in the install's own accounts there, and connecting projects to them (crates/cli/src/databases.rs `DbOp`). */
+  | ({ action: 'databases' } & DbOp)
+  /** Edge Config stores (crates/cli/src/edge_config.rs): anyone looks; changes, read tokens and connections are a member's. */
+  | ({ action: 'edge_config' } & EdgeConfigOp)
+  /** Files stores (crates/cli/src/files.rs): anyone looks into one; changes, tokens, connections, uploads and deletes are a member's. */
+  | ({ action: 'files' } & FilesOp)
+  /** A project's drains: list, make, change, test, delete (crates/cli/src/drains.rs `DrainsOp`); a member's but `list` and `tested`. */
+  | ({ action: 'drains' } & DrainsOp)
   /** An upgrade, a going back, a try again or a look for a newer release, handed to the install's upgrader (crates/cli/src/install/upgrade.rs); an owner's only. Answers `{ started, op }`: what it does shows in state/upgrade.json. */
   | ({ action: 'upgrade' } & UpgradeOp)
+  /** A topic's messages given up on, or some of them sent again (crates/cli/src/queues.rs `QueuesOp`); looking is anyone's. */
+  | ({ action: 'queues' } & QueuesOp)
+  /** Cancel a workflow run or run it again, on the deployment it ran on (crates/cli/src/workflows.rs `WorkflowsOp`); a member's. */
+  | ({ action: 'workflows' } & WorkflowsOp)
 
 /**
  * What may be asked of a project's deploy hooks (crates/cli/src/deploy_hooks.rs).
@@ -173,6 +190,8 @@ export type FirewallOp =
   | { op: 'attack_mode'; duration?: '1h' | '6h' | '24h'; off?: boolean }
   | { op: 'system_bypass_add'; source_ip: string; domain?: string; note?: string }
   | { op: 'limits'; connections?: number; requests?: number; block_s?: number; reset?: boolean }
+  | { op: 'default_rules'; on: boolean } // lib/default-rules.ts: the project's as a whole
+  | { op: 'default_rule'; id: string; on: boolean }
   | { op: 'system_bypass_remove'; id: string }
   | { op: 'pause' }
   | { op: 'resume' }

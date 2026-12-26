@@ -126,7 +126,7 @@ function RegionPicker({ project, r }: { project: string; r: RegionSettings }) {
     <>
       <SettingCard
         title="Function regions"
-        description={`Where the project's functions run. A new project starts in ${regionLabel(r.home)}, as on Vercel, and stays where it runs until you pick here. Pick a region near your database or your visitors, or several to run in each.`}
+        description={`Where the project's functions run. A new project starts in ${regionLabel(r.home)} and stays where it runs until you pick here. Pick a region near your database or your visitors, or several to run in each.`}
         hint={hint}
         action={may ? <SaveButton busy={busy} dirty={dirty && !blocked} onClick={save} /> : undefined}
       >

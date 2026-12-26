@@ -408,4 +408,244 @@ forkrail project my-api --concurrent false`,
       },
     ],
   },
+  {
+    slug: 'websockets',
+    category: 'Functions',
+    title: 'WebSockets',
+    seoTitle: 'WebSockets: real-time connections from your functions',
+    summary:
+      'Your functions accept WebSocket connections, as they do on Vercel. Apps that use ws, Socket.IO, Hono or upgradeWebSocket() from @vercel/functions run unchanged.',
+    description:
+      'How WebSockets work on forkrail: Node.js, Next.js and Python examples, reconnects, shared state, how long a socket stays open, limits and what they cost on AWS.',
+    sections: [
+      {
+        id: 'how-it-works',
+        title: 'How it works',
+        blocks: [
+          {
+            type: 'p',
+            text: 'A browser opens a socket with a `GET` request that asks to upgrade. Before the socket opens, that request goes through everything any request goes through: the firewall and its rate limits, deployment protection, middleware and your routes. Then your function answers it, as your own server would.',
+          },
+          {
+            type: 'list',
+            items: [
+              'Each socket stays on the function instance that accepted it. One instance holds up to 500 sockets, beside the requests it answers.',
+              'The headers and cookies your app sends with its answer reach the visitor, as on any response.',
+              'A socket closes at its time limit, so clients reconnect. See [Limits](#limits) and [Reconnects](#reconnects).',
+              'Each socket shows in your logs as one request with status `101`, with how long it was open and the bytes it carried.',
+            ],
+          },
+          {
+            type: 'callout',
+            tone: 'note',
+            title: 'Redeploy once',
+            body: 'Deployments made before your install had WebSockets answer an upgrade as a plain request. Deploy again to accept sockets.',
+          },
+        ],
+      },
+      {
+        id: 'node',
+        title: 'Node.js',
+        blocks: [
+          {
+            type: 'p',
+            text: 'Export your server from a file in `api/`, or run an app that listens on a port. The `ws` package, Socket.IO and the frameworks below work as they are.',
+          },
+          {
+            type: 'code',
+            tabs: [
+              {
+                label: 'ws',
+                language: 'ts',
+                code: "// api/ws.ts\nimport http from 'node:http'\nimport { WebSocketServer } from 'ws'\n\nconst server = http.createServer()\nconst wss = new WebSocketServer({ server })\n\nwss.on('connection', (ws) => {\n  ws.on('message', (data) => ws.send(data))\n})\n\nexport default server",
+              },
+              {
+                label: 'Express',
+                language: 'ts',
+                code: "// api/server.ts\nimport { createServer } from 'node:http'\nimport express from 'express'\nimport { WebSocketServer } from 'ws'\n\nconst app = express()\nconst server = createServer(app)\nconst wss = new WebSocketServer({ server })\n\nwss.on('connection', (ws) => {\n  ws.on('message', (data) => ws.send(data))\n})\n\nexport default server",
+              },
+              {
+                label: 'Hono',
+                language: 'ts',
+                code: "// api/server.ts\nimport { serve, upgradeWebSocket } from '@hono/node-server'\nimport { Hono } from 'hono'\nimport { WebSocketServer } from 'ws'\n\nconst app = new Hono()\n\napp.get(\n  '/api/server',\n  upgradeWebSocket(() => ({\n    onMessage(event, ws) {\n      ws.send(event.data)\n    },\n  })),\n)\n\nconst wss = new WebSocketServer({ noServer: true })\n\nexport default serve({ fetch: app.fetch, websocket: { server: wss } })",
+              },
+              {
+                label: 'Socket.IO',
+                language: 'ts',
+                code: "// api/socket-io.ts\nimport http from 'node:http'\nimport { Server } from 'socket.io'\n\nconst server = http.createServer()\n// The function's own path: Socket.IO's default, /socket.io, doesn't reach it\nconst io = new Server(server, { path: '/api/socket-io', addTrailingSlash: false })\n\nio.on('connection', (socket) => {\n  socket.on('message', (data) => socket.send(data))\n})\n\nexport default server",
+              },
+            ],
+          },
+          {
+            type: 'p',
+            text: 'Give Socket.IO the function’s own path, on the server and in the client: a path below a function’s file, such as Socket.IO’s default `/socket.io` after it, doesn’t reach the function. An app that listens on its own port keeps the default. Socket.IO clients must use the `websocket` transport, as on Vercel. Socket.IO starts with long polling unless told otherwise, and polling sends each request to whichever instance is free, while an instance knows only its own clients.',
+          },
+          {
+            type: 'code',
+            language: 'ts',
+            code: "import { io } from 'socket.io-client'\n\nconst socket = io('https://your-domain.com', {\n  // The same path as the server's\n  path: '/api/socket-io',\n  addTrailingSlash: false,\n  transports: ['websocket'],\n})",
+          },
+        ],
+      },
+      {
+        id: 'nextjs',
+        title: 'Next.js',
+        blocks: [
+          {
+            type: 'p',
+            text: 'Next.js has no API of its own for upgrades. In a route handler, use `upgradeWebSocket()` from `@vercel/functions` 3.10 or newer, as you would on Vercel.',
+          },
+          {
+            type: 'code',
+            language: 'ts',
+            code: "// app/api/ws/route.ts\nimport { upgradeWebSocket, type WebSocketData } from '@vercel/functions'\n\nexport async function GET() {\n  return upgradeWebSocket((ws) => {\n    ws.on('message', (data: WebSocketData) => ws.send(data))\n  })\n}",
+          },
+        ],
+      },
+      {
+        id: 'python',
+        title: 'Python',
+        blocks: [
+          {
+            type: 'p',
+            text: 'ASGI apps, such as FastAPI and Starlette, accept sockets with no changes. An app that runs its own server, such as uvicorn, needs a WebSocket package for it: `uvicorn[standard]` includes one.',
+          },
+          {
+            type: 'code',
+            language: 'python',
+            code: 'import fastapi\n\napp = fastapi.FastAPI()\n\n@app.websocket("/api/ws")\nasync def websocket_endpoint(websocket: fastapi.WebSocket):\n    await websocket.accept()\n    try:\n        while True:\n            data = await websocket.receive_text()\n            await websocket.send_text(data)\n    except fastapi.WebSocketDisconnect:\n        pass',
+          },
+          {
+            type: 'p',
+            text: 'WSGI apps, such as Flask with `flask-sock`, can’t accept sockets yet. See [Not supported yet](#not-yet).',
+          },
+        ],
+      },
+      {
+        id: 'reconnects',
+        title: 'Reconnects',
+        blocks: [
+          {
+            type: 'p',
+            text: 'forkrail closes a socket with code `1012` (service restart), to the visitor and to your app, when:',
+          },
+          {
+            type: 'list',
+            items: [
+              'it reaches its time limit (see [Limits](#limits));',
+              'its instance comes to the end of its life;',
+              'a [spend limit](/docs/spend-budgets) pauses the project;',
+              'a router restarts for an update. Sockets then close over 20 seconds, so your visitors don’t all come back at once.',
+            ],
+          },
+          {
+            type: 'p',
+            text: 'Reconnect when a socket closes, and wait a little longer after each failed try:',
+          },
+          {
+            type: 'code',
+            language: 'ts',
+            code: "let socket: WebSocket\nlet delay = 1000\n\nfunction connect() {\n  socket = new WebSocket('wss://your-domain.com/api/ws')\n  socket.addEventListener('open', () => {\n    delay = 1000\n  })\n  socket.addEventListener('message', (event) => console.log(event.data))\n  socket.addEventListener('close', () => {\n    setTimeout(connect, delay)\n    delay = Math.min(delay * 2, 30000)\n  })\n}\n\nconnect()",
+          },
+          {
+            type: 'p',
+            text: 'After a reconnect, subscribe again to what the client follows and load what it missed.',
+          },
+          {
+            type: 'p',
+            text: 'When a router already holds all the sockets it can, a new socket gets a `503` with a `Retry-After` header. Sockets already open stay open, and pages are never turned away. In a browser this shows up as a socket that closes before it opens, and the backoff above covers it.',
+          },
+        ],
+      },
+      {
+        id: 'state',
+        title: 'Shared state',
+        blocks: [
+          {
+            type: 'p',
+            text: 'Visitors in the same room can be on different instances, and a reconnect can reach another one. Keep rooms, presence and history in a store all instances share, such as Redis:',
+          },
+          {
+            type: 'list',
+            items: [
+              '**Chat with history:** append messages to a Redis stream, and on reconnect read from the last one the client saw.',
+              '**Broadcasts:** publish to a Redis channel that every instance follows, and send each message to that instance’s own sockets. Socket.IO does this with its Redis adapter.',
+              '**Presence:** keep each user’s last heartbeat in a sorted set, and drop the ones that stopped.',
+            ],
+          },
+          {
+            type: 'p',
+            text: 'After a new deployment, open sockets stay on the deployment that accepted them until they close.',
+          },
+        ],
+      },
+      {
+        id: 'limits',
+        title: 'Limits',
+        blocks: [
+          {
+            type: 'table',
+            headers: ['', 'Limit'],
+            rows: [
+              ['How long a socket stays open', 'Your function’s `maxDuration`: 300 seconds unless you set one, up to 900'],
+              ['Sockets per instance', '500'],
+              ['Sockets per router', 'About 4,800 on the installer’s router (half its memory and open files)'],
+              ['Sockets from one visitor address', '256 open connections in all, which an install’s owner can raise'],
+              ['Quiet sockets', 'Kept open: a ping after 5 quiet minutes'],
+            ],
+          },
+          {
+            type: 'p',
+            text: 'Set `maxDuration` as for any function: in `vercel.json`, or in the project’s Settings, Functions. When one instance has 500 sockets, the next socket starts another instance. Each instance with a socket open counts toward your AWS account’s Lambda concurrency in its region, as a request does. A new AWS account may allow only 10 at once, about 5,000 sockets: ask for more in the Service Quotas console (AWS Lambda, Concurrent executions). The dashboard’s Infrastructure page shows your limit and the most you used in the last day.',
+          },
+          {
+            type: 'p',
+            text: 'One visitor address holds at most 256 connections open, and each socket is one. When more people than that use sockets behind one address, such as a large office, an owner of the install raises it: `forkrail firewall limits --connections 1024`. Once a router is three quarters full, an address that already holds a sixteenth of its sockets (about 300) gets `429` for more, so one visitor can’t take everyone’s. To keep one address from holding many of your sockets sooner, add a [rate limit](/docs/firewall#rate-limits) on your socket’s path: one address can hold at most what it may open in the time a socket stays open. For example, 60 a minute on `/api/ws` keeps one address under 300 open sockets at the default 300 seconds. Opening a socket is a request, so the firewall’s per-address request limit counts it too.',
+          },
+          {
+            type: 'p',
+            text: 'When a visitor reads slower than your app sends, the router holds up to 16 MB for that visitor. Past that, your app’s sends wait (with `ws`, `bufferedAmount` grows). A project’s slow visitors share 64 MB: once it’s full, the next one that needs more is disconnected. So is a visitor that takes nothing for a minute. Other projects’ sockets never wait on them.',
+          },
+        ],
+      },
+      {
+        id: 'cost',
+        title: 'What it costs',
+        blocks: [
+          {
+            type: 'p',
+            text: 'WebSockets cost what any function costs, at AWS’s prices in your account. There’s no fee per connection or per message.',
+          },
+          {
+            type: 'list',
+            items: [
+              'Opening a socket is one request.',
+              'While any socket is open, its instance keeps running, and Lambda bills that time (GB-seconds), as a request’s. Sockets on one instance share it. A 640 MB instance with a socket open all day is 15 GB-hours, about $0.72 on arm64.',
+              'Messages count as data transfer.',
+              '[Spend limits](/docs/spend-budgets) count all three while a socket is open, not only when it ends, and a project paused by its limit closes its sockets.',
+            ],
+          },
+          {
+            type: 'callout',
+            tone: 'tip',
+            title: 'Close what you don’t need',
+            body: 'An open socket keeps its instance running, even when it’s quiet. Close sockets a page no longer uses, and give a socket function the memory it needs, not more.',
+          },
+        ],
+      },
+      {
+        id: 'not-yet',
+        title: 'Not supported yet',
+        blocks: [
+          {
+            type: 'list',
+            items: [
+              '**WSGI apps**, such as Flask with `flask-sock` or Flask-SocketIO. Use an ASGI framework, such as FastAPI or Starlette, for the socket routes.',
+              '**Not checked yet:** Bun’s own server, Nitro (and Nuxt) and h3.',
+            ],
+          },
+        ],
+      },
+    ],
+  },
 ]

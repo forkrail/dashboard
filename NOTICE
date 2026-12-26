@@ -3,3 +3,7 @@ Copyright 2026 the forkrail authors
 
 Licensed under the Apache License, Version 2.0 (LICENSE). The forkrail name and logo are not
 licensed under it: a product built from forkrail needs a name and logo of its own.
+
+The database providers' logos in src/components/databases-logos/ come from simple-icons
+(CC0 1.0, see the LICENSE.md there). Each is its owner's trademark, shown only to say which
+provider a database is made at.

@@ -7,6 +7,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { keepPreviousData, useInfiniteQuery, useSuspenseQuery } from '@tanstack/react-query'
+import { useHydrated } from '@tanstack/react-router'
 import { ArrowRight, CornerDownRight, Download, Ellipsis, FileUp, Loader2, Plus, Search, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 
@@ -51,8 +52,12 @@ export function RedirectsView({ project }: { project: string }) {
   }, [text])
 
   const list = useInfiniteQuery({ ...q.redirects(project, viewParam(view), query), placeholderData: keepPreviousData })
-  const first = list.data?.pages[0]
-  const rows = useMemo(() => list.data?.pages.flatMap((p) => p.redirects) ?? [], [list.data])
+  // The list streams behind the page, so the browser can have it before it hydrates what the
+  // server drew without it: shown from hydration on.
+  const hydrated = useHydrated()
+  const data = hydrated ? list.data : undefined
+  const first = data?.pages[0]
+  const rows = useMemo(() => data?.pages.flatMap((p) => p.redirects) ?? [], [data])
   const total = first?.total ?? 0
   // Changes go to the staged version, else the live one: only that one's list offers them.
   const editable = !first || first.version == null || first.version === (first.staging ?? first.live)
@@ -110,7 +115,7 @@ export function RedirectsView({ project }: { project: string }) {
             <Search />
           </InputGroupAddon>
           <InputGroupInput value={text} onChange={(e) => setText(e.target.value)} placeholder="Search sources and destinations…" aria-label="Search redirects" />
-          {list.isFetching && !list.isFetchingNextPage && (
+          {hydrated && list.isFetching && !list.isFetchingNextPage && (
             <InputGroupAddon align="inline-end">
               <Loader2 className="animate-spin" />
             </InputGroupAddon>
@@ -119,9 +124,9 @@ export function RedirectsView({ project }: { project: string }) {
         <VersionSwitch set="redirects" versions={versions} view={view} onView={setView} />
       </div>
 
-      {list.isError ? (
+      {hydrated && list.isError ? (
         <div className="rounded-2xl border border-dashed border-input px-4 py-10 text-center text-sm text-error">{(list.error as Error).message}</div>
-      ) : !list.data ? (
+      ) : !data ? (
         <ListSkeleton />
       ) : empty && !rows.length ? (
         <EmptyRedirects may={may} why={why} onAdd={() => setDialog('add')} onImport={() => setDialog('import')} />

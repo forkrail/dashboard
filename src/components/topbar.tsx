@@ -18,6 +18,7 @@ import { AddDomainDialog, CreateTeamDialog } from './dialogs'
 import { NotificationBell } from './notifications'
 import { DemoTag } from './demo'
 import { ProjectName } from './project-name'
+import { UpdateButton } from './update-button'
 
 const LABELS: Record<string, string> = {
   '': 'Projects',
@@ -25,12 +26,16 @@ const LABELS: Record<string, string> = {
   logs: 'Logs',
   observability: 'Observability',
   domains: 'Domains',
-  redirects: 'Bulk redirects',
+  redirects: 'Redirects',
   routing: 'Routing',
   rules: 'Routing rules',
+  cdn: 'CDN',
+  caches: 'Cache',
+  'routing-order': 'Routing order',
   firewall: 'Firewall',
   cache: 'Cache',
   schedules: 'Schedules',
+  workflows: 'Workflows',
   'environment-variables': 'Environment variables',
   usage: 'Usage',
   settings: 'Settings',
@@ -45,10 +50,13 @@ const LABELS: Record<string, string> = {
   updates: 'Updates',
   new: 'New project',
   infrastructure: 'Infrastructure',
+  integrations: 'Integrations',
+  storage: 'Storage',
 }
 
 export function Topbar() {
-  const { project, id, schedule } = useParams({ strict: false }) as { project?: string; id?: string; schedule?: string }
+  const { project, id, schedule, store: storeId, db } = useParams({ strict: false }) as { project?: string; id?: string; schedule?: string; store?: string; db?: string }
+  const store = storeId ?? db
   const pathname = useRouterState({ select: (s) => s.location.pathname })
   const navigate = useNavigate()
   const [dialog, setDialog] = useState<null | 'team' | 'domain'>(null)
@@ -93,6 +101,14 @@ export function Topbar() {
             <Slash className="hidden sm:block" />
             <ScheduleCrumb project={project!} schedule={schedule} />
           </>
+        ) : store ? (
+          <>
+            <Link to="/storage" className="hidden text-muted-foreground hover:text-foreground sm:inline">
+              Storage
+            </Link>
+            <Slash className="hidden sm:block" />
+            <StoreCrumb id={store} />
+          </>
         ) : sub ? (
           <>
             <Link to={section === 'account' ? '/account' : '/settings'} className="hidden text-muted-foreground hover:text-foreground sm:inline">
@@ -111,6 +127,7 @@ export function Topbar() {
         <Suspense fallback={null}>
           <SamplePill />
         </Suspense>
+        <UpdateButton />
         <NotificationBell />
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
@@ -157,6 +174,17 @@ function ScheduleCrumb({ project, schedule }: { project: string; schedule: strin
   const { data } = useQuery({ ...q.schedules(project), refetchInterval: false, enabled: hydrated })
   const item = hydrated ? data?.list.schedules.find((s) => s.key === schedule) : undefined
   return <span className={`truncate text-foreground ${!item || item.kind === 'cron' ? 'font-mono text-xs' : 'font-medium'}`}>{item?.label ?? schedule}</span>
+}
+
+/** A store's or a database's name, once its page has it; its id until then. */
+function StoreCrumb({ id }: { id: string }) {
+  const hydrated = useHydrated()
+  const kind = useRouterState({ select: (s) => s.location.pathname.split('/')[2] })
+  const files = useQuery({ ...q.filesStore(id), enabled: hydrated && kind === 'files' }).data?.name
+  const edgeConfig = useQuery({ ...q.edgeConfig(id), enabled: hydrated && kind === 'edge-config' }).data?.name
+  const database = useQuery({ ...q.database(id), enabled: hydrated && kind === 'databases' }).data?.name
+  const name = hydrated ? (kind === 'files' ? files : kind === 'edge-config' ? edgeConfig : database) : undefined
+  return <span className={name ? 'truncate font-medium text-foreground' : 'truncate font-mono text-xs text-foreground'}>{name ?? id}</span>
 }
 
 /** Between crumbs: a small chevron, one step quieter than the text. */

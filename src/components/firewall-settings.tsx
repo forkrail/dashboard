@@ -9,10 +9,10 @@
  */
 
 import { useState, type ReactNode } from 'react'
-import { useNavigate } from '@tanstack/react-router'
+import { useHydrated, useNavigate } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { ArrowDown, ArrowUp, CircleAlert, CircleDot, Ellipsis, GitCommitVertical, Loader2, Plus, ShieldBan, Upload } from 'lucide-react'
+import { CircleAlert, CircleDot, Ellipsis, GitCommitVertical, Loader2, Plus, ShieldBan, Upload } from 'lucide-react'
 
 import { askFirewall, q } from '#/lib/api'
 import {
@@ -46,22 +46,29 @@ import { RuleEditor } from './firewall-rule-editor'
 import { ActionTag, DoesTag, InfoTip, Unavailable, changeText, pendingText, useFirewallChange } from './firewall-section'
 import { Bone } from './skeletons'
 import { ConfirmDialog, TestBox, failed } from './staged'
+import { DefaultRulesFolder } from './firewall-defaults'
+import { NewGroupButton, RuleGroupPage, type RuleListHooks, useRuleGroupRows } from './firewall-groups'
+import { groupMoveText } from '#/lib/rule-groups'
 
 const shortId = (id: string) => id.replace(/^v_/, '')
 const capital = (s: string) => (s ? `${s[0].toUpperCase()}${s.slice(1)}` : s)
 
-export function FirewallSettings({ project }: { project: string }) {
+export function FirewallSettings({ project, group }: { project: string; group?: string /* a group of rules open */ }) {
+  // The browser can have the rules before it hydrates what the server drew without them.
+  const hydrated = useHydrated()
   const view = useQuery(q.firewall(project))
+  const answer = hydrated ? view.data : undefined
   const versions = useQuery(q.firewallVersions(project))
   const role = useRole()
   const may = changesProjects(role)
   const why = membersOnly(role, 'changing the firewall')
   const [editing, setEditing] = useState<FwRule | 'new' | null>(null)
   const [ipEditing, setIpEditing] = useState<IpBlock | 'new' | null>(null)
-  const config = view.data?.config
-  const pending = view.data?.pending ?? []
+  const config = answer?.config
+  const pending = answer?.pending ?? []
   // What the draft changes, by id, to mark those rows.
   const marks = new Map(pending.filter((c) => c.id).map((c) => [c.id!, c.change]))
+  const groupRows = useRuleGroupRows({ project, config, may, marks }) // groups of rules, like folders
 
   if (view.isError) {
     return (
@@ -71,9 +78,28 @@ export function FirewallSettings({ project }: { project: string }) {
     )
   }
 
+  // A group of rules, or the default rules, on a page of their own (components/firewall-groups.tsx).
+  if (group) {
+    return (
+      <>
+        {answer?.staging && <DraftBar project={project} changes={pending} versions={versions.data} may={may} why={why} />}
+        {!may && role && <p className="mb-5 max-w-2xl text-xs text-muted-foreground">{why}</p>}
+        <RuleGroupPage
+          project={project}
+          group={group}
+          config={config}
+          may={may}
+          onAdd={() => setEditing('new')}
+          list={(rules, hooks) => <RuleList project={project} rules={rules} may={may} marks={marks} dim={!config?.firewallEnabled} onEdit={setEditing} groups={hooks} />}
+        />
+        {editing && <RuleEditor project={project} rule={editing === 'new' ? null : editing} config={config} group={group} onClose={() => setEditing(null)} />}
+      </>
+    )
+  }
+
   return (
     <>
-      {view.data?.staging && <DraftBar project={project} changes={pending} versions={versions.data} may={may} why={why} />}
+      {answer?.staging && <DraftBar project={project} changes={pending} versions={versions.data} may={may} why={why} />}
       {!may && role && <p className="mb-5 max-w-2xl text-xs text-muted-foreground">{why}</p>}
 
       <section aria-labelledby="fw-rules" className="mb-8">
@@ -87,6 +113,7 @@ export function FirewallSettings({ project }: { project: string }) {
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {config && <EnabledSwitch project={project} on={config.firewallEnabled} may={may} />}
+            <NewGroupButton project={project} config={config} may={may} />
             {may && (
               <Button onClick={() => setEditing('new')} disabled={!config}>
                 <Plus />
@@ -98,10 +125,11 @@ export function FirewallSettings({ project }: { project: string }) {
         {config && !config.firewallEnabled && (
           <p className="mb-3 flex items-center gap-2 rounded-xl border border-warning/30 bg-warning-soft px-4 py-2.5 text-sm">
             <CircleAlert className="size-4 shrink-0 text-warning" />
-            Custom rules are off{view.data?.staging ? ' in the draft' : ''}: only the IP blocks apply.
+            Custom rules are off{answer?.staging ? ' in the draft' : ''}: only the IP blocks apply.
           </p>
         )}
-        {!config ? <ListSkeleton /> : config.rules.length === 0 ? <EmptyRules may={may} onAdd={() => setEditing('new')} /> : <RuleList project={project} rules={config.rules} may={may} marks={marks} dim={!config.firewallEnabled} onEdit={setEditing} />}
+        {!config ? <ListSkeleton /> : config.rules.length === 0 && !config.groups?.length ? <EmptyRules may={may} onAdd={() => setEditing('new')} /> : <RuleList project={project} rules={config.rules} may={may} marks={marks} dim={!config.firewallEnabled} onEdit={setEditing} groups={groupRows} />}
+        <DefaultRulesFolder project={project} />
       </section>
 
       <section aria-labelledby="fw-ips" className="mb-8">
@@ -123,8 +151,9 @@ export function FirewallSettings({ project }: { project: string }) {
         {!config ? <ListSkeleton rows={2} /> : <IpList project={project} ips={config.ips} may={may} marks={marks} onEdit={setIpEditing} />}
       </section>
 
+
       <div className="grid gap-6 lg:grid-cols-2">
-        <Tester project={project} hasDraft={!!view.data?.staging} />
+        <Tester project={project} hasDraft={!!answer?.staging} />
         <History project={project} versions={versions.data} error={versions.isError ? versions.error : null} may={may} />
       </div>
 
@@ -262,6 +291,7 @@ function ChangeRow({ c }: { c: FwChange }) {
   const after = c.after as FwRule | IpBlock | undefined
   const describe = (x: FwRule | IpBlock | undefined) => {
     if (!x) return null
+    if (c.kind === 'group') return (x as { description?: string }).description || null
     if ('conditionGroup' in x) return `${x.active ? '' : 'Off. '}${describeAction(x.action.mitigate)} if ${x.conditionGroup.map((g) => g.conditions.map(describeCondition).join(' and ')).join(', or ')}`
     return `${IP_ACTIONS[x.action]} ${x.ip} on ${x.hostname === '*' ? 'every host' : x.hostname}${x.notes ? ` (${x.notes})` : ''}`
   }
@@ -274,8 +304,9 @@ function ChangeRow({ c }: { c: FwChange }) {
           {capital(c.change)}
         </Tag>
         <span className="font-medium">{c.kind === 'firewall' ? changeText(c) : c.label}</span>
-        <span className="text-xs text-subtle">{c.kind === 'ip' ? 'IP block' : c.kind === 'rule' ? 'Rule' : c.kind === 'list' ? 'List' : ''}</span>
+        <span className="text-xs text-subtle">{c.kind === 'ip' ? 'IP block' : c.kind === 'rule' ? 'Rule' : c.kind === 'list' ? 'List' : c.kind === 'group' ? 'Group' : ''}</span>
         {c.change === 'moved' && <span className="text-xs text-muted-foreground">from {c.from} to {c.to}</span>}
+        {c.group && <span className="text-xs text-muted-foreground">{groupMoveText(c.group)}</span>}
       </p>
       {c.change === 'changed' && b && a && b !== a ? (
         <div className="mt-1.5 grid gap-0.5 font-mono text-xs">
@@ -338,7 +369,7 @@ function conditionsText(r: FwRule) {
 
 const MARK: Record<string, { label: string; tone: 'success' | 'warning' | 'plain' }> = { added: { label: 'New', tone: 'success' }, changed: { label: 'Changed', tone: 'warning' }, moved: { label: 'Moved', tone: 'plain' } }
 
-function RuleList({ project, rules, may, marks, dim, onEdit }: { project: string; rules: FwRule[]; may: boolean; marks: Map<string, string>; dim: boolean; onEdit: (r: FwRule) => void }) {
+function RuleList({ project, rules, may, marks, dim, onEdit, groups }: { project: string; rules: FwRule[]; may: boolean; marks: Map<string, string>; dim: boolean; onEdit: (r: FwRule) => void; groups?: RuleListHooks }) {
   const navigate = useNavigate()
   const { stage } = useFirewallChange(project)
   const [busy, setBusy] = useState<string | null>(null)
@@ -353,6 +384,11 @@ function RuleList({ project, rules, may, marks, dim, onEdit }: { project: string
     <>
       <ol className={cn('overflow-hidden rounded-2xl bg-card shadow-card', dim && 'opacity-70')}>
         {rules.map((rule, i) => {
+          const own = groups?.row?.(rule, i) // a group's row in place of its rules
+          if (own !== undefined) return own
+          const at = groups?.at?.(i) ?? i // where it is in the whole list
+          const up = groups?.to ? groups.to(i, -1) : i > 0 ? i - 1 : null // past a whole group
+          const down = groups?.to ? groups.to(i, 1) : i < rules.length - 1 ? i + 1 : null
           const m = rule.action.mitigate
           const mark = MARK[marks.get(rule.id) ?? '']
           return (
@@ -363,27 +399,8 @@ function RuleList({ project, rules, may, marks, dim, onEdit }: { project: string
                 !rule.active && 'text-muted-foreground',
               )}
             >
-              {mark && <span aria-hidden className={cn('absolute inset-y-2 left-0 w-[3px] rounded-r-full', mark.tone === 'success' ? 'bg-success' : mark.tone === 'warning' ? 'bg-warning' : 'bg-baseline')} />}
-              <div className="flex items-center gap-1">
-                {may && (
-                  <div className="flex flex-col">
-                    <Button variant="ghost" size="icon-xs" className="text-muted-foreground" disabled={i === 0 || !!busy} aria-label={`Move ${rule.name} up`} onClick={() => act(rule.id, [{ action: 'rules.priority', id: rule.id, value: i - 1 }], `${rule.name} wasn’t moved`)}>
-                      <ArrowUp />
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="icon-xs"
-                      className="text-muted-foreground"
-                      disabled={i === rules.length - 1 || !!busy}
-                      aria-label={`Move ${rule.name} down`}
-                      onClick={() => act(rule.id, [{ action: 'rules.priority', id: rule.id, value: i + 1 }], `${rule.name} wasn’t moved`)}
-                    >
-                      <ArrowDown />
-                    </Button>
-                  </div>
-                )}
-                <span className="tnum w-6 text-center text-xs font-medium text-subtle">{i + 1}</span>
-              </div>
+              {/* No coloured side line and no up/down arrows: the number starts the row, the New/Changed/Moved tag says what's unpublished, and moving is in the menu. */}
+              <span className="tnum w-6 text-center text-xs font-medium text-subtle">{at + 1}</span>
               <button type="button" className="min-w-0 text-left" onClick={() => may && onEdit(rule)} disabled={!may} title={may ? 'Edit' : undefined}>
                 <div className="flex flex-wrap items-center gap-2">
                   <span className={cn('truncate text-sm font-semibold', rule.active ? 'text-foreground' : 'text-muted-foreground')}>{rule.name}</span>
@@ -427,13 +444,24 @@ function RuleList({ project, rules, may, marks, dim, onEdit }: { project: string
                     {may && (
                       <DropdownMenuItem
                         onSelect={() => {
-                          const copy = { ...ruleBody(rule), name: `${rule.name} copy`.slice(0, 160) }
-                          void act(rule.id, [{ action: 'rules.insert', value: copy }, { action: 'rules.priority', id: copy.name, value: i + 1 }], `${rule.name} wasn’t copied`, `${rule.name} copied`)
+                          const copy = { ...ruleBody(rule), ...(rule.group ? { group: rule.group } : {}) /* in its group */, name: `${rule.name} copy`.slice(0, 160) }
+                          void act(rule.id, [{ action: 'rules.insert', value: copy }, { action: 'rules.priority', id: copy.name, value: at + 1 }], `${rule.name} wasn’t copied`, `${rule.name} copied`)
                         }}
                       >
                         Duplicate
                       </DropdownMenuItem>
                     )}
+                    {may && up !== null && (
+                      <DropdownMenuItem disabled={!!busy} onSelect={() => void act(rule.id, [{ action: 'rules.priority', id: rule.id, value: up }], `${rule.name} wasn’t moved`, `${rule.name} moved up`)}>
+                        Move up
+                      </DropdownMenuItem>
+                    )}
+                    {may && down !== null && (
+                      <DropdownMenuItem disabled={!!busy} onSelect={() => void act(rule.id, [{ action: 'rules.priority', id: rule.id, value: down }], `${rule.name} wasn’t moved`, `${rule.name} moved down`)}>
+                        Move down
+                      </DropdownMenuItem>
+                    )}
+                    {groups?.menu?.(rule) /* Move to group */}
                     <DropdownMenuItem onSelect={() => void navigate({ to: '/projects/$project/firewall/traffic', params: { project }, search: { dim: 'rule', value: rule.id } })}>Its traffic</DropdownMenuItem>
                     <DropdownMenuItem onSelect={() => void navigator.clipboard?.writeText(JSON.stringify(rule, null, 2))}>Copy as JSON</DropdownMenuItem>
                     {may && (
@@ -450,6 +478,7 @@ function RuleList({ project, rules, may, marks, dim, onEdit }: { project: string
             </li>
           )
         })}
+        {groups?.after /* empty groups, and the dialogs */}
       </ol>
       {removing && (
         <ConfirmDialog

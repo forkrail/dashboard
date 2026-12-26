@@ -1,4 +1,14 @@
 import type { DocPage } from './types'
+import { DEFAULT_RULES } from '../../../lib/default-rules.ts'
+
+const code = (s: string) => '`' + s + '`'
+
+/** The default rules (lib/default-rules.ts, the list the routers run): name, what each blocks, a few paths. */
+const defaultRulesTable = (on: boolean) => ({
+  type: 'table' as const,
+  headers: ['Rule', 'What it blocks', 'For example'],
+  rows: DEFAULT_RULES.filter((r) => r.on === on).map((r) => [`**${r.name}**`, r.about, r.examples.slice(0, 3).map(code).join(' ')]),
+})
 
 export const SECURITY_PAGES: DocPage[] = [
   {
@@ -27,6 +37,7 @@ export const SECURITY_PAGES: DocPage[] = [
               'The **install’s firewall**, which owners manage, runs for every project.',
               '**Attack mode**, when it’s on, challenges every visitor.',
               'The project’s **IP blocks**, then its **custom rules**, in order.',
+              'The project’s **default rules**, which refuse the paths bots probe for secrets.',
             ],
           },
           {
@@ -92,6 +103,18 @@ forkrail firewall publish my-api    # or: discard, versions, rollback VERSION`,
           {
             type: 'p',
             text: 'A deny or challenge can also hold the client’s address for 1 minute to 1 hour (`--for 15m`), so every request it sends gets the same answer until then.',
+          },
+          { type: 'h3', id: 'rule-groups', text: 'Groups' },
+          {
+            type: 'p',
+            text: 'Put rules that belong together in a group, such as everything for an admin area. A group is a folder in the list: its rules stay together and run in their order. Groups are drafts until you publish, like rules.',
+          },
+          {
+            type: 'code',
+            language: 'bash',
+            code: `forkrail firewall group add my-api "Admin area" --description "Only the office"
+forkrail firewall group put my-api RULE_ID GROUP_ID     # --none takes it out
+forkrail firewall group ls my-api`,
           },
         ],
       },
@@ -164,6 +187,37 @@ forkrail firewall show my-api    # rules, IP blocks and their ids`,
         ],
       },
       {
+        id: 'default-rules',
+        title: 'Default rules',
+        blocks: [
+          {
+            type: 'p',
+            text: 'Bots try the same paths on every site, looking for secrets left behind, such as `/.env`, `/.git/config` and `/backup.zip`. A working site never serves these, so the default rules refuse them with a **403** before they reach your app. A new project has them on from its first deployment. A project from before them keeps working as it did until a member turns them on.',
+          },
+          {
+            type: 'list',
+            items: [
+              'They run after the project’s IP blocks and custom rules, so a rule that redirects or bypasses answers first. A bypass skips them for its own project only.',
+              'They look at the path only, decoded and in any case, never at the query or the body.',
+              'A refused request doesn’t hold its address: the next one is checked like any other. Its log line names the rule by its id, such as `default_env_files`.',
+              'Members and owners turn them on or off, all at once or one by one, under **Firewall → Rule Settings → Default rules**. That applies at once, with no publish.',
+            ],
+          },
+          { type: 'h3', id: 'default-rules-on', text: 'On by default' },
+          defaultRulesTable(true),
+          { type: 'h3', id: 'default-rules-opt-in', text: 'Off until you turn them on' },
+          defaultRulesTable(false),
+          {
+            type: 'code',
+            language: 'bash',
+            code: `forkrail firewall defaults ls my-app
+forkrail firewall defaults on my-app                # all of them, for a project from before them
+forkrail firewall defaults off my-app env_files     # one rule; without one, all of them
+forkrail firewall defaults on my-app script_files   # one that's off by default`,
+          },
+        ],
+      },
+      {
         id: 'attack-mode',
         title: 'Attack mode',
         blocks: [
@@ -199,13 +253,14 @@ forkrail firewall show my-api    # rules, IP blocks and their ids`,
           },
           {
             type: 'p',
-            text: 'A **system bypass** leaves an address you trust alone, such as a partner’s servers (up to 100). Owners can change the limits for the whole install, or pause the mitigations for 24 hours.',
+            text: 'A **system bypass** leaves an address you trust alone, such as a partner’s servers (up to 100). A busy API can have its own limits, up to 4,096 connections and 200,000 requests in 10 seconds per address: members and owners set them on the project’s **Firewall → DDoS** tab, and a limit left unset stays the install’s. Owners change the install’s limits, or pause the mitigations for 24 hours.',
           },
           {
             type: 'code',
             language: 'bash',
             code: `forkrail firewall system-bypass add my-api 203.0.113.0/24 --note "partner's servers"
-forkrail firewall limits --connections 1024 --requests 20000 --block 5m   # owners; --reset for the defaults
+forkrail firewall limits --project my-api --requests 50000    # this project's own; --reset for the install's
+forkrail firewall limits --connections 1024 --requests 20000 --block 5m   # the install's (owners); --reset for the defaults
 forkrail firewall mitigations my-api`,
           },
         ],
@@ -231,6 +286,7 @@ forkrail firewall import my-api vercel-firewall.json    # a configuration export
               ['Rules per configuration', '1,000, of which 100 can be rate limits'],
               ['Values in one `inc` condition', '75'],
               ['System bypasses', '100'],
+              ['Rule groups', '50 per configuration'],
               ['Time to apply a change', 'About a second, on every router'],
               ['Price', 'Included. Rate limiting, challenges and attack mode cost nothing extra.'],
             ],

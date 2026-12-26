@@ -3,12 +3,15 @@
  * Each page's text lives in `doc-pages/<category>.ts`; the shapes are in `doc-pages/types.ts`.
  */
 import { DEPLOY_PAGES } from './doc-pages/deploy'
+import { DRAINS_PAGE } from './doc-pages/drains'
 import { FUNCTION_PAGES } from './doc-pages/functions'
 import { GET_STARTED_PAGES } from './doc-pages/get-started'
 import { MONITOR_PAGES } from './doc-pages/monitor'
+import { QUEUES_PAGE } from './doc-pages/queues'
 import { REFERENCE_PAGES } from './doc-pages/reference'
 import { ROUTING_PAGES } from './doc-pages/routing'
 import { SECURITY_PAGES } from './doc-pages/security'
+import { STORAGE_PAGE } from './doc-pages/storage'
 import type { DocPage } from './doc-pages/types'
 
 export { DOC_CATEGORIES } from './doc-pages/types'
@@ -18,8 +21,11 @@ export const DOC_PAGES: DocPage[] = [
   ...GET_STARTED_PAGES,
   ...DEPLOY_PAGES,
   ...FUNCTION_PAGES,
+  QUEUES_PAGE,
+  STORAGE_PAGE,
   ...ROUTING_PAGES,
   ...MONITOR_PAGES,
+  DRAINS_PAGE,
   ...SECURITY_PAGES,
   ...REFERENCE_PAGES,
 ]

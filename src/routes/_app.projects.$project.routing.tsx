@@ -1,20 +1,10 @@
-import { Outlet, createFileRoute } from '@tanstack/react-router'
+import { createFileRoute, redirect } from '@tanstack/react-router'
 
-import { Page, PageHeader } from '#/components/common'
-import { ROUTING_SECTION_DESCRIPTION, RoutingTabs } from '#/components/routing-section'
-
-/** A project's Routing section: the order requests go through, its bulk redirects and its routing rules. */
+/** Where the Routing section was before it joined CDN: its addresses still open the same pages. */
 export const Route = createFileRoute('/_app/projects/$project/routing')({
-  component: ProjectRouting,
+  beforeLoad: ({ params, location }) => {
+    const rest = location.pathname.replace(/^\/projects\/[^/]+\/routing/, '')
+    const to = rest.startsWith('/redirects') ? '/projects/$project/cdn/redirects' : rest.startsWith('/rules') ? '/projects/$project/cdn/rules' : '/projects/$project/cdn/routing-order'
+    throw redirect({ to, params: { project: params.project }, replace: true })
+  },
 })
-
-function ProjectRouting() {
-  const { project } = Route.useParams()
-  return (
-    <Page>
-      <PageHeader title="Routing" description={ROUTING_SECTION_DESCRIPTION} />
-      <RoutingTabs project={project} />
-      <Outlet />
-    </Page>
-  )
-}

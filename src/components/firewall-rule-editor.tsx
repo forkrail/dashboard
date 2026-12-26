@@ -123,6 +123,7 @@ export function RuleEditor({
   initial,
   config,
   onClose,
+  group,
 }: {
   project: string
   /** The rule to change; null adds one. */
@@ -131,6 +132,8 @@ export function RuleEditor({
   initial?: FwRule
   config?: FwConfig
   onClose: () => void
+  /** The group a new rule starts in (lib/rule-groups.ts). */
+  group?: string
 }) {
   const navigate = useNavigate()
   const [form, setForm] = useState<Form>(() => formOf(rule ?? initial ?? { id: '', name: '', active: true, conditionGroup: [{ conditions: [{ type: 'path', op: 'pre', value: '' }] }], action: { mitigate: { action: 'deny' } } }))
@@ -154,7 +157,7 @@ export function RuleEditor({
     setRefusal(null)
     const body = ruleBody(built)
     try {
-      await stage([rule ? { action: 'rules.update', id: rule.id, value: body } : { action: 'rules.insert', value: body }], '', { quiet: true })
+      await stage([rule ? { action: 'rules.update', id: rule.id, value: body } : { action: 'rules.insert', value: group ? { ...body, group } : body }], '', { quiet: true })
       stagedToast(rule ? `${body.name} saved` : `${body.name} added`, project, (o) => void navigate(o))
       onClose()
     } catch (e) {

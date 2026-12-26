@@ -8,6 +8,8 @@
  */
 
 import type { FirewallOp } from '../server/control'
+import { DEFAULT_RULES, type DefaultRulesView, asFwRule, defaultRuleByLogId } from './default-rules.ts'
+import { GROUP_CHANGES, type FwRuleGroup } from './rule-groups.ts'
 
 /* ── the configuration ───────────────────────────────────────── */
 
@@ -19,14 +21,14 @@ export type OverAction = 'rate_limit' | 'deny' | 'challenge' | 'log'
 export type RateAlgo = 'fixed_window' | 'token_bucket'
 export type FwRateLimit = { algo: RateAlgo; window: number; limit: number; keys: string[]; action?: OverAction }
 export type FwMitigate = { action: FwAction; redirect?: { location: string; permanent?: boolean }; actionDuration?: string; bypassSystem?: boolean; rateLimit?: FwRateLimit }
-export type FwRule = { id: string; name: string; description?: string; active: boolean; conditionGroup: FwGroup[]; action: { mitigate: FwMitigate } }
+export type FwRule = { id: string; name: string; description?: string; active: boolean; conditionGroup: FwGroup[]; action: { mitigate: FwMitigate }; group?: string /* its group's id */ }
 export type IpAction = 'deny' | 'challenge' | 'log' | 'bypass'
 export type IpBlock = { id: string; hostname: string; ip: string; notes?: string; action: IpAction }
-export type FwConfig = { firewallEnabled: boolean; rules: FwRule[]; ips: IpBlock[]; lists?: Record<string, string[]>; managedRules?: Record<string, unknown> }
+export type FwConfig = { firewallEnabled: boolean; rules: FwRule[]; ips: IpBlock[]; lists?: Record<string, string[]>; managedRules?: Record<string, unknown>; groups?: FwRuleGroup[] /* lib/rule-groups.ts */ }
 
 /** One thing publishing would change, as `get`'s `pending` and `diff` list them. */
 export type FwChange = {
-  kind: 'firewall' | 'rule' | 'ip' | 'list'
+  kind: 'firewall' | 'rule' | 'ip' | 'list' | 'group'
   change: 'on' | 'off' | 'added' | 'changed' | 'removed' | 'moved'
   id?: string
   label?: string
@@ -34,6 +36,8 @@ export type FwChange = {
   after?: unknown
   from?: number
   to?: number
+  /** The groups a rule moves between, by name; null for none (lib/rule-groups.ts). */
+  group?: { from: string | null; to: string | null }
 }
 
 /** `get`: a version's configuration (the draft, else what's live), and what the draft changes. */
@@ -64,8 +68,10 @@ export type Mitigations = {
   changed_by?: string | null
   changed_at?: string | null
   system_bypass: SystemBypass[]
-  /** The install's limits on each address, in force on every router. */
+  /** The limits on each address in force on every router: the install's, or with a project its own (`project` set). */
   limits?: ShieldLimits
+  /** A project's default rules (lib/default-rules.ts). */
+  default_rules?: DefaultRulesView | null
 }
 
 /** The system mitigations' limits: what's in force, and the routers' own. */
@@ -76,6 +82,9 @@ export type ShieldLimits = {
   block_s: number
   defaults: { connections: number; requests: number; block_s: number }
   custom: boolean
+  /** A project's own: whose they are (`defaults` are then the install's), and the most it may set (crates/common/src/routes.rs `PROJECT_SHIELD_MAX`). */
+  project?: string
+  max?: { connections: number; requests: number }
 }
 /** What each limit may be set to (crates/common/src/routes.rs). */
 export const SHIELD_RANGES = { connections: [16, 65_536], requests: [100, 1_000_000], block_s: [60, 86_400] } as const
@@ -85,11 +94,11 @@ export const emptyConfig = (): FwConfig => ({ firewallEnabled: true, rules: [], 
 /* ── ops ─────────────────────────────────────────────────────── */
 
 /** A project's firewall ops; the install's are its owners', from the CLI. */
-export const FIREWALL_OPS = ['get', 'versions', 'change', 'replace', 'diff', 'publish', 'restore', 'discard', 'test', 'mitigations', 'attack_mode', 'system_bypass_add', 'system_bypass_remove', 'limits'] as const
+export const FIREWALL_OPS = ['get', 'versions', 'change', 'replace', 'diff', 'publish', 'restore', 'discard', 'test', 'mitigations', 'attack_mode', 'system_bypass_add', 'system_bypass_remove', 'limits', 'default_rules', 'default_rule'] as const
 /** The ops that only look: anyone's. The rest are a member's (server/roles.ts). */
 export const FIREWALL_LOOKS: readonly string[] = ['get', 'versions', 'diff', 'test', 'mitigations']
 /** The changes `change` takes, as the control function names them. */
-export const CHANGE_ACTIONS = ['rules.insert', 'rules.update', 'rules.remove', 'rules.priority', 'rules.active', 'ip.insert', 'ip.update', 'ip.remove', 'firewallEnabled', 'lists.set', 'lists.remove'] as const
+export const CHANGE_ACTIONS = ['rules.insert', 'rules.update', 'rules.remove', 'rules.priority', 'rules.active', 'ip.insert', 'ip.update', 'ip.remove', 'firewallEnabled', 'lists.set', 'lists.remove', ...GROUP_CHANGES] as const
 
 const PROJECT = /^[a-z0-9-]{1,40}$/
 const VERSION = /^(live|staging|[\w-]{1,64})$/
@@ -186,6 +195,16 @@ export function checkFirewallOp(d: unknown): { project: string; request: Firewal
       break
     case 'system_bypass_remove':
       request = { op, id: text(r.id, 64, 'Bypass') }
+      break
+    // A project's default rules as a whole, or one of them, on or off (lib/default-rules.ts).
+    case 'default_rules':
+      if (typeof r.on !== 'boolean') throw new Error('on: true or false')
+      request = { op, on: r.on }
+      break
+    case 'default_rule':
+      if (typeof r.id !== 'string' || !DEFAULT_RULES.some((d) => d.id === r.id)) throw new Error('Not one of the default rules')
+      if (typeof r.on !== 'boolean') throw new Error('on: true or false')
+      request = { op, id: r.id, on: r.on }
       break
     case 'limits': {
       const limit = (k: keyof typeof SHIELD_RANGES, what: string) => {
@@ -598,6 +617,8 @@ export function ruleBody(r: FwRule): Omit<FwRule, 'id'> {
 /** A rule's or IP block's name for an id the logs carry. */
 export function ruleLabel(config: FwConfig | undefined, id: string): { name: string; kind: 'rule' | 'ip' | 'attack' | 'unknown'; rule?: FwRule; ip?: IpBlock } {
   if (id === 'attack_mode') return { name: 'Attack mode', kind: 'attack' }
+  const builtIn = defaultRuleByLogId(id)
+  if (builtIn) return { name: `${builtIn.name} (default rule)`, kind: 'rule', rule: asFwRule(builtIn) }
   const rule = config?.rules.find((r) => r.id === id)
   if (rule) return { name: rule.name, kind: 'rule', rule }
   const ip = config?.ips.find((x) => x.id === id)

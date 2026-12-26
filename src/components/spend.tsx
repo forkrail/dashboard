@@ -8,7 +8,7 @@
  */
 
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { Link } from '@tanstack/react-router'
+import { Link, useHydrated } from '@tanstack/react-router'
 import { useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import { CirclePause, Ellipsis, Gauge, Loader2, Play, TriangleAlert, X, Zap } from 'lucide-react'
 import { toast } from 'sonner'
@@ -122,6 +122,8 @@ function BudgetBar({ spent, budget, pace, className }: { spent: number; budget: 
 /** On a paused project's own pages, and nowhere else: why, the way back, and an ✕ that hides it
  * for this pause (a new pause shows it again). */
 export function ProjectPausedNotice({ project }: { project: string }) {
+  // The browser can have the spend before the server drew this without it: only drawn once hydrated.
+  const hydrated = useHydrated()
   const { data } = useQuery(q.spend())
   const state = data ? projectStates(data).find((s) => s.project === project) : undefined
   const p = state?.paused
@@ -136,7 +138,7 @@ export function ProjectPausedNotice({ project }: { project: string }) {
       setHidden(null)
     }
   }, [key])
-  if (!state || !p || hidden === which) return null
+  if (!hydrated || !state || !p || hidden === which) return null
   const hide = () => {
     setHidden(which)
     try {

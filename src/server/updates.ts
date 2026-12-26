@@ -33,7 +33,10 @@ type Latest = { version?: string; notes?: string[]; monthly_usd?: number; checke
 const str = (v: unknown) => (typeof v === 'string' ? v : '')
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0)
 
-/** The four objects, read together; a second of polling pages share one read. */
+/**
+ * The four objects, read together; a second of polling pages share one read. Never an older one:
+ * the first visit after a quiet hour would show the release from before an upgrade.
+ */
 const stored = cached(1_500, async () => {
   const [installed, run, refused, latest] = await Promise.all([
     getJson<Installed>('state/release.json'),
@@ -42,7 +45,7 @@ const stored = cached(1_500, async () => {
     getJson<Latest>('state/latest.json'),
   ])
   return { installed, run, refused, latest }
-})
+}, 1_500)
 
 /** A refusal shows until a run starts after it. */
 function refusedOf(r: Refused | null, run: StoredRun | null): UpdatesView['refused'] {

@@ -8,6 +8,7 @@
 
 import { useState, type ReactNode } from 'react'
 import { keepPreviousData, useQuery, useSuspenseQuery } from '@tanstack/react-query'
+import { useHydrated } from '@tanstack/react-router'
 import {
   ArrowDown,
   ArrowRight,
@@ -119,7 +120,10 @@ export function RoutingRulesView({ project }: { project: string }) {
   const [view, setView] = useState<View>(null)
   const [editing, setEditing] = useState<RoutingRule | 'new' | null>(null)
   const list = useQuery({ ...q.routingRules(project, viewParam(view)), placeholderData: keepPreviousData })
-  const data = list.data
+  // The list streams behind the page, so the browser can have it before it hydrates what the
+  // server drew without it: shown from hydration on.
+  const hydrated = useHydrated()
+  const data = hydrated ? list.data : undefined
   const editable = !data || data.version == null || data.version === (data.staging ?? data.live)
   const rules = data?.rules ?? []
 
@@ -146,7 +150,7 @@ export function RoutingRulesView({ project }: { project: string }) {
         </div>
       )}
 
-      {list.isError ? (
+      {hydrated && list.isError ? (
         <div className="rounded-2xl border border-dashed border-input px-4 py-10 text-center text-sm text-error">{(list.error as Error).message}</div>
       ) : !data ? (
         <RulesSkeleton />

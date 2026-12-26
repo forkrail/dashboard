@@ -122,7 +122,8 @@ type Env = 'both' | 'production' | 'preview'
 
 const split = (text: string) => [...new Set(text.split(/[,\n]/).map((t) => t.trim()).filter(Boolean))]
 
-function PurgeCard({ project, pick, next }: { project: string; pick: PurgePick | null; next: boolean }) {
+/** `brief`: in CDN → Caches, under its own Purge cache tab, with the shortest words. */
+export function PurgeCard({ project, pick, next, brief }: { project: string; pick: PurgePick | null; next: boolean; brief?: boolean }) {
   const client = useQueryClient()
   const role = useRole()
   const may = changesProjects(role)
@@ -173,11 +174,15 @@ function PurgeCard({ project, pick, next }: { project: string; pick: PurgePick |
     <SettingCard
       title="Purge cache"
       description={
-        next
+        brief
+          ? next
+            ? 'By your tags (revalidateTag), by path (revalidatePath), or everything.'
+            : 'By tag, by path, or everything.'
+          : next
           ? "What the routers keep and serve again without running a function: pages, cached answers and Next.js's data cache. Purge it by your tags (revalidateTag's), by path (revalidatePath's), or everything."
           : 'What the routers keep and serve again without running a function. Purge it by the tags answers were kept with, by path, or everything.'
       }
-      hint={may ? (ready ? summary : 'Every router applies a purge within a second.') : membersOnly(role, 'purging the cache')}
+      hint={may ? (ready ? summary : brief ? 'Applies everywhere within a few seconds.' : 'Every router applies a purge within a second.') : membersOnly(role, 'purging the cache')}
       action={
         <Button size="sm" variant={how === 'delete' && what !== 'everything' ? 'destructive' : 'default'} disabled={!ready} onClick={() => setConfirm(true)}>
           <Eraser />
@@ -185,10 +190,10 @@ function PurgeCard({ project, pick, next }: { project: string; pick: PurgePick |
         </Button>
       }
     >
-      <div className="flex max-w-2xl flex-col gap-4">
+      <div className={cn('flex max-w-2xl flex-col', brief ? 'gap-3' : 'gap-4')}>
         <div className="flex flex-wrap gap-2">
-          <Segmented label="What to purge" value={what} onChange={setWhat} options={[{ value: 'tag', label: 'By tag' }, { value: 'path', label: 'By path' }, { value: 'everything', label: 'Everything' }]} />
-          <Segmented label="Which environment" value={env} onChange={setEnv} options={[{ value: 'both', label: 'Both' }, { value: 'production', label: 'Production' }, { value: 'preview', label: 'Preview' }]} />
+          <Segmented className={brief ? 'h-8' : undefined} label="What to purge" value={what} onChange={setWhat} options={[{ value: 'tag', label: 'By tag' }, { value: 'path', label: 'By path' }, { value: 'everything', label: 'Everything' }]} />
+          <Segmented className={brief ? 'h-8' : undefined} label="Which environment" value={env} onChange={setEnv} options={[{ value: 'both', label: 'Both' }, { value: 'production', label: 'Production' }, { value: 'preview', label: 'Preview' }]} />
         </div>
         {what !== 'everything' && (
           <div className="flex flex-col gap-1.5">
@@ -200,7 +205,7 @@ function PurgeCard({ project, pick, next }: { project: string; pick: PurgePick |
               placeholder={what === 'tag' ? 'products, product-123' : '/blog/hello, /collections/autumn'}
               spellCheck={false}
               autoComplete="off"
-              className="font-mono text-sm"
+              className={cn('font-mono text-sm', brief && 'h-8')}
               aria-invalid={problems.length > 0 || items.length > MAX_PURGE_TAGS}
             />
             <p className={cn('text-xs', problems.length || items.length > MAX_PURGE_TAGS ? 'text-error' : 'text-muted-foreground')}>
@@ -219,7 +224,7 @@ function PurgeCard({ project, pick, next }: { project: string; pick: PurgePick |
               label="How"
               value={how}
               onChange={setHow}
-              className="self-start"
+              className={cn('self-start', brief && 'h-8')}
               options={[
                 { value: 'invalidate', label: 'Invalidate' },
                 { value: 'delete', label: 'Delete' },
@@ -280,14 +285,14 @@ function purgeWords(p: CachePurge) {
   return `${p.op === 'delete' ? 'Deleted' : 'Invalidated'} ${paths ? (p.tags.length === 1 ? 'path' : 'paths') : p.src_images ? 'source image' : p.tags.length === 1 ? 'tag' : 'tags'}`
 }
 
-function Purges({ project }: { project: string }) {
+export function Purges({ project, brief }: { project: string; brief?: boolean }) {
   const { data, isPending, isError, error } = useQuery(q.cachePurges(project))
   const now = useNow(data?.now ?? Date.now(), 30_000)
   const [all, setAll] = useState(false)
   const list = [...(data?.purges ?? [])].reverse()
   const shown = all ? list : list.slice(0, 6)
   return (
-    <SettingCard title="Latest purges" description="Purges from the app (revalidateTag, invalidateByTag), the CLI and this page. The routing table keeps the latest 50.">
+    <SettingCard title="Latest purges" description={brief ? 'From the app, the CLI and this page. The latest 50.' : 'Purges from the app (revalidateTag, invalidateByTag), the CLI and this page. The routing table keeps the latest 50.'}>
       {isPending ? (
         <PanelSkeleton rows={4} className="max-w-2xl shadow-none ring-1 ring-border" />
       ) : isError ? (

@@ -18,6 +18,7 @@ import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrig
 import { Panel, Segmented, Tag } from './common'
 import { ActionTag, FirewallTabHeader, RangePicker, Unavailable } from './firewall-section'
 import { Bone } from './skeletons'
+import { DEFAULT_RULES } from '#/lib/default-rules'
 
 /** One action, one rule or IP block by id. */
 export type BlockedSearch = { action?: TrafficAction; rule?: string }
@@ -29,6 +30,8 @@ export function FirewallBlocked({ project, search }: { project: string; search: 
   const navigate = useNavigate()
   const view = useQuery(q.firewall(project))
   const config = view.data?.config
+  // The default rules, where they're on for this project (lib/default-rules.ts).
+  const defaults = !!useQuery(q.firewallMitigations(project)).data?.default_rules?.on
   const list = useInfiniteQuery({ ...q.firewallEvents(project, range, search.action ? [search.action] : undefined, search.rule), placeholderData: keepPreviousData, refetchInterval: 30_000, refetchIntervalInBackground: false })
   const rows = list.data?.pages.flatMap((p) => p.events) ?? []
   const now = useNow(list.data?.pages[0]?.now ?? 0, 30_000)
@@ -53,6 +56,16 @@ export function FirewallBlocked({ project, search }: { project: string; search: 
                     <SelectLabel>Rules</SelectLabel>
                     {config.rules.map((r) => (
                       <SelectItem key={r.id} value={r.id}>
+                        {r.name}
+                      </SelectItem>
+                    ))}
+                  </SelectGroup>
+                )}
+                {defaults && (
+                  <SelectGroup>
+                    <SelectLabel>Default rules</SelectLabel>
+                    {DEFAULT_RULES.map((r) => (
+                      <SelectItem key={r.log_id} value={r.log_id}>
                         {r.name}
                       </SelectItem>
                     ))}

@@ -4,7 +4,7 @@ import { RoutingRulesView } from '#/components/routing-rules-view'
 import { q } from '#/lib/api'
 import { PanelSkeleton } from '#/components/skeletons'
 
-export const Route = createFileRoute('/_app/projects/$project/routing/rules')({
+export const Route = createFileRoute('/_app/projects/$project/cdn/rules')({
   loader: ({ context, params }) => {
     void context.queryClient.prefetchQuery(q.routingVersions(params.project, 'routes'))
     void context.queryClient.prefetchQuery(q.routingRules(params.project))

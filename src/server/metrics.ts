@@ -9,6 +9,7 @@ import type { AppLine, LineFacet, LineFilters, LineStats, LogFacet, LogFilters, 
 import { RAN_CODE, SERVER_FN_PREFIX } from '../lib/data/types.ts'
 import { USAGE_ITEMS, daysInCalendarMonthOf, filterUsage, resolveUsageWindow } from '../lib/usage.ts'
 import { CACHE_RESULTS, type CacheSplit, type StartStats } from '../lib/next.ts'
+import type { CdnOverview, CdnPoint, CdnTotals, IsrPoint, IsrTotals, NotCached, PathStep } from '../lib/cdn.ts'
 import { MW_RESULTS, SERVED, noneMw, noneServed, type CachePaths, type ExternalStats, type FunctionStats, type MiddlewareStats, type MwResult, type RequestStats, type Served } from '../lib/observability.ts'
 import { freeAllowances, type Meter } from '../lib/allowances.ts'
 import { accountUse } from './account-use.ts'
@@ -16,7 +17,7 @@ import { cached } from './aws.ts'
 import { BACKUP_GB_MONTH, READ_UNIT, TABLE_GB_MONTH, WRITE_UNIT, databaseUse, fixedParts, networkTraffic, ownFunctions } from './costs.ts'
 import { keptOn, stored } from './storage.ts'
 import { query, type Params } from './clickhouse.ts'
-import { deploymentRecord, deploymentTargets, listProjects } from './state.ts'
+import { deploymentRecord, deploymentTargets, getProject, listProjects } from './state.ts'
 import { PAGE_FRAMEWORKS, frameworkOf } from '../lib/frameworks.ts'
 import { hasScheduleColumns } from './schedules.ts'
 
@@ -1746,7 +1747,7 @@ export async function fastapiProjects(): Promise<Set<string>> {
 /* ── routing: what decided each request ──────────────────────── */
 
 /** The steps of a request's routing, in the router's order (crates/router/src/proxy.rs). */
-export type RoutingStep = 'project_bulk' | 'project_rules' | 'bulk' | 'rules' | 'static' | 'external' | 'function' | 'router'
+export type RoutingStep = 'firewall' | 'project_bulk' | 'project_rules' | 'bulk' | 'rules' | 'static' | 'external' | 'cache' | 'function' | 'router'
 
 export type RoutingTraffic = { from: number; to: number; steps: Partial<Record<RoutingStep, number>>; rules: { rule: string; requests: number }[] }
 
@@ -1754,17 +1755,19 @@ export type RoutingTraffic = { from: number; to: number; steps: Partial<Record<R
  * A project's public requests over the last day by the step that decided them,
  * from the access log's `rule` (its name, as the router logs it) and outcome,
  * and the rules that decided the most. A redirect without a rule is the
- * router's own (`//` to `/`), before any step.
+ * router's own (`//` to `/`), before any step. Files, the cache and the
+ * router's own answers are counted as the CDN overview counts them (`PATH_STEP`).
  */
 export async function routingTraffic(project: string, now: number): Promise<RoutingTraffic> {
   const from = now - DAY
   const where = `q.project = {project:String} AND q.time > fromUnixTimestamp64Milli({from:Int64}, 'UTC') AND q.entry = 'https'`
   const [steps, rules] = await Promise.all([
     query<{ step: RoutingStep; n: number }>(
-      `SELECT multiIf(q.rule = 'project bulk redirects', 'project_bulk', startsWith(q.rule, 'project rule '), 'project_rules',
-              q.rule = 'bulk redirects', 'bulk', q.rule != '', 'rules', q.outcome IN ('static', 'static_failed'), 'static',
-              q.outcome IN ('external', 'external_failed'), 'external',
-              q.outcome IN ('not_found', 'routed', 'rules_unavailable', 'bad_request', 'redirect', 'redirect_failed'), 'router',
+      `SELECT multiIf(q.outcome IN ('firewall', 'rate_limit_api'), 'firewall', q.rule = 'project bulk redirects', 'project_bulk', startsWith(q.rule, 'project rule '), 'project_rules',
+              q.rule = 'bulk redirects', 'bulk', q.rule != '', 'rules', q.outcome IN ('static', 'static_failed') OR startsWith(q.outcome, 'image_'), 'static',
+              q.outcome IN ('external', 'external_failed'), 'external', q.outcome = 'cache', 'cache',
+              q.outcome IN ('not_found', 'routed', 'rules_unavailable', 'bad_request', 'loop', 'too_large', 'headers_too_large', 'paused', 'redirect', 'redirect_failed')
+                OR startsWith(q.outcome, 'insights'), 'router',
               'function') AS step, count() AS n
        FROM forkrail.requests AS q WHERE ${where} GROUP BY step`,
       { project, from },
@@ -1776,4 +1779,267 @@ export async function routingTraffic(project: string, now: number): Promise<Rout
     ),
   ])
   return { from, to: now, steps: Object.fromEntries(steps.map((s) => [s.step, Number(s.n)])), rules: rules.map((r) => ({ rule: r.rule, requests: Number(r.requests) })) }
+}
+
+/* ── CDN: where requests ended, and the edge's cache ─────────── */
+
+/** Where a request the routers saw ended, as `CdnOverview.path` names it. */
+const PATH_STEP = `multiIf(q.outcome IN ('firewall', 'rate_limit_api'), 'firewall',
+  q.outcome IN ('redirect', 'redirect_failed', 'external', 'external_failed', 'routed'), 'rules',
+  q.outcome IN ('static', 'static_failed') OR startsWith(q.outcome, 'image_'), 'files',
+  q.outcome = 'cache', 'server',
+  q.outcome IN ('not_found', 'rules_unavailable', 'bad_request', 'loop', 'too_large', 'headers_too_large', 'paused') OR startsWith(q.outcome, 'insights'), 'other',
+  'app')`
+
+/** A p90 of the routers' time to first byte where `cond` holds; -1 where nothing did. */
+const p90 = (cond: string) => `if(countIf(q.ttfb_ms IS NOT NULL AND ${cond}) = 0, -1, quantileIf(0.9)(ifNull(q.ttfb_ms, 0), q.ttfb_ms IS NOT NULL AND ${cond}))`
+const ms90 = (v: number) => (v < 0 || !Number.isFinite(v) ? null : Math.round(v))
+
+/**
+ * What the box records for the CDN tab, beyond what every install has: how a request came
+ * (`requests.via`), the routers' word on what CloudFront may keep (`requests.edge`) and
+ * CloudFront's own lines (`edge_requests`), the last two from 0.3.0 (schema.sql).
+ */
+const cdnRecorded = cached(60_000, async () => {
+  const [cols, tables] = await Promise.all([
+    query<{ name: string }>(`SELECT c.name AS name FROM system.columns AS c WHERE c.database = currentDatabase() AND c.table = 'requests' AND c.name IN ('via', 'edge')`),
+    query<{ name: string }>(`SELECT t.name AS name FROM system.tables AS t WHERE t.database = currentDatabase() AND t.name = 'edge_requests'`),
+  ])
+  return { via: cols.some((c) => c.name === 'via'), edge: cols.length === 2, lines: tables.length === 1 }
+})
+
+/**
+ * The routers' `requests.edge` in the tab's words, anything newer not shown. A request the visitor
+ * left before its answer says none (`gone`, from its outcome); any other that says none (`''`) is
+ * from before the routers said, in the window the recording began in. So the reasons add up to
+ * the misses and bypasses.
+ */
+const NOT_CACHED: Record<string, NotCached> = {
+  kept: 'miss', no_header: 'no_header', private: 'private', cookie: 'cookie', visitor: 'visitor', method: 'method', error: 'error', page: 'page', tags: 'tags',
+  off: 'off', gone: 'gone', '': 'unrecorded',
+}
+const EDGE_REASON = "if(q.edge = '' AND q.outcome = 'client_gone', 'gone', q.edge)"
+
+/**
+ * A project's CDN numbers over a window and the one before it. The edge's own
+ * answers come from the spend ledger (`usage`: what the edge's log stream
+ * charged under deployment `edge`, crates/router/src/edge_stream.rs); every
+ * other request from the routers' log. Where the box has them, CloudFront's own
+ * lines (`edge_requests`) give the hits, where visitors were answered and the
+ * edge's time to first byte, and the routers' `requests.edge` tells misses from
+ * bypasses and says why an answer wasn't kept; before that those come back empty
+ * and the routers' times stand in.
+ */
+export async function cdnOverview(project: string, range: Range, now: number): Promise<CdnOverview> {
+  const { bucketMs, count, from } = windowOf(range, now)
+  const span = bucketMs * count
+  const prev = from - span
+  const p: Params = { project, from, prev }
+  const routed = `${projectIs('q.project')} AND q.time >= fromUnixTimestamp64Milli({prev:Int64}, 'UTC') AND q.entry = 'https'`
+  const edge = `${projectIs('u.project')} AND u.time >= fromUnixTimestamp64Milli({prev:Int64}, 'UTC') AND u.deployment = 'edge' AND u.meter = 'edge_requests'`
+  const cur = `q.time >= fromUnixTimestamp64Milli({from:Int64}, 'UTC')`
+  const has = await cdnRecorded().catch(() => ({ via: false, edge: false, lines: false }))
+  // `edged`: the requests that came through the edge and reached a router, the edge's misses and
+  // bypasses together; where the routers don't say how each came, every request.
+  // `fronted`: the requests CloudFront sent. `cached` and `app`: answered from the routers' own
+  // cache and by the app, which stand in for the edge's figures on an install without CloudFront.
+  type Row = { t: number; n: number; edged: number; errors: number; blocked: number; p90: number; p90c: number; p90f: number; misses: number; labelled: number; fronted: number; cached: number; app: number }
+  const figures = `count() AS n, ${has.edge ? "countIf(q.via = 'cloudfront')" : 'count()'} AS edged, countIf(q.status >= 500) AS errors, countIf(q.outcome IN ('firewall', 'rate_limit_api')) AS blocked,
+            ${p90('1')} AS p90, ${p90("q.outcome = 'cache'")} AS p90c, ${p90("q.outcome != 'cache'")} AS p90f,
+            ${has.edge ? "countIf(q.via = 'cloudfront' AND q.edge = 'kept')" : '0'} AS misses, ${has.edge ? "countIf(q.edge != '')" : '0'} AS labelled,
+            ${has.via ? "countIf(q.via = 'cloudfront')" : '0'} AS fronted, countIf(q.outcome = 'cache') AS cached, countIf(${PATH_STEP} = 'app') AS app`
+  // CloudFront's own lines: its hits, and its time to first byte (all, from its copy, the rest).
+  type Lines = { t: number; lines: number; hits: number; timed: number; p90: number; p90c: number; p90f: number }
+  const e90 = (cond: string) => `if(countIf(e.ttfb_ms IS NOT NULL AND ${cond}) = 0, -1, quantileIf(0.9)(ifNull(e.ttfb_ms, 0), e.ttfb_ms IS NOT NULL AND ${cond}))`
+  const lineFigures = `sum(e.requests) AS lines, sumIf(e.requests, e.result = 'Hit') AS hits, countIf(e.ttfb_ms IS NOT NULL) AS timed,
+            ${e90('1')} AS p90, ${e90("e.result = 'Hit'")} AS p90c, ${e90("e.result != 'Hit'")} AS p90f`
+  const lined = `${projectIs('e.project')} AND e.time >= fromUnixTimestamp64Milli({prev:Int64}, 'UTC')`
+  const eCur = `e.time >= fromUnixTimestamp64Milli({from:Int64}, 'UTC')`
+  const none = Promise.resolve([] as never[])
+  const [buckets, windows, hits, steps, regions, settings, isrNow, isrBefore, reasons, reasonPaths, lineBuckets, lineWindows, places] = await Promise.all([
+    query<Row>(
+      `SELECT toUnixTimestamp(${WINDOW_SQL[range]}) * 1000 AS t, ${figures}
+       FROM forkrail.requests AS q WHERE ${routed} AND ${cur} GROUP BY t ORDER BY t`,
+      p,
+    ),
+    query<Row>(`SELECT if(${cur}, 1, 0) AS t, ${figures} FROM forkrail.requests AS q WHERE ${routed} GROUP BY t`, p),
+    query<{ t: number; n: number }>(
+      `SELECT toUnixTimestamp(${WINDOW_SQL[range].replaceAll('q.', 'u.')}) * 1000 AS t, sum(u.quantity) AS n
+       FROM forkrail.usage AS u WHERE ${edge} GROUP BY t`,
+      p,
+    ),
+    query<{ cur: number; step: PathStep; n: number }>(`SELECT if(${cur}, 1, 0) AS cur, ${PATH_STEP} AS step, count() AS n FROM forkrail.requests AS q WHERE ${routed} GROUP BY cur, step`, p),
+    query<{ region: string; n: number }>(
+      `SELECT q.region AS region, count() AS n FROM forkrail.requests AS q
+       WHERE ${routed} AND ${cur} AND q.region != '' AND ${PATH_STEP} = 'app' GROUP BY region ORDER BY n DESC`,
+      p,
+    ),
+    getProject(project),
+    cacheSplit(project, range, now),
+    cacheSplit(project, range, now - span),
+    has.edge
+      ? query<{ reason: string; n: number }>(
+          `SELECT ${EDGE_REASON} AS reason, count() AS n FROM forkrail.requests AS q
+           WHERE ${routed} AND ${cur} AND q.via = 'cloudfront' GROUP BY reason`,
+          p,
+        )
+      : none,
+    has.edge
+      ? query<{ path: string; reason: string; n: number }>(
+          `SELECT q.path AS path, ${EDGE_REASON} AS reason, count() AS n FROM forkrail.requests AS q
+           WHERE ${routed} AND ${cur} AND q.via = 'cloudfront' AND reason IN {reasons:Array(String)}
+           GROUP BY path, reason ORDER BY n DESC LIMIT 8`,
+          { ...p, reasons: Object.keys(NOT_CACHED).filter(Boolean) },
+        )
+      : none,
+    has.lines
+      ? query<Lines>(
+          `SELECT toUnixTimestamp(${WINDOW_SQL[range].replaceAll('q.', 'e.')}) * 1000 AS t, ${lineFigures}
+           FROM forkrail.edge_requests AS e WHERE ${lined} AND ${eCur} GROUP BY t ORDER BY t`,
+          p,
+        )
+      : none,
+    has.lines ? query<Lines>(`SELECT if(${eCur}, 1, 0) AS t, ${lineFigures} FROM forkrail.edge_requests AS e WHERE ${lined} GROUP BY t`, p) : none,
+    has.lines
+      ? query<{ code: string; n: number; hits: number; p90: number }>(
+          `SELECT upper(substring(e.location, 1, 3)) AS code, sum(e.requests) AS n, sumIf(e.requests, e.result = 'Hit') AS hits, ${e90('1')} AS p90
+           FROM forkrail.edge_requests AS e WHERE ${lined} AND ${eCur} AND e.location != '' AND e.location != '-'
+           GROUP BY code ORDER BY n DESC`,
+          p,
+        )
+      : none,
+  ])
+
+  // CloudFront in front of the routers, in this window or the one before: its own answers in the
+  // ledger, its lines, or requests that came through it. An install has none until its owner adds
+  // a distribution (deploy/aws/cloudfront.sh); until then the routers' own cache is the cache the
+  // figures are about: its answers the hits, the app's the rest.
+  const atEdge = hits.some((h) => Number(h.n) > 0) || lineWindows.some((l) => Number(l.lines) > 0) || windows.some((w) => Number(w.fronted) > 0)
+
+  const series: CdnPoint[] = Array.from({ length: count }, (_, i) => ({
+    t: from + i * bucketMs, requests: 0, errors: 0, ttfbP90: null, ttfbCachedP90: null, ttfbFreshP90: null, hits: 0, misses: 0, bypasses: 0, blocked: 0,
+  }))
+  const at = (t: number) => series[Math.round((t - from) / bucketMs)]
+  // Misses told apart from bypasses only where the routers said, in this window (and in the one
+  // before, for how they moved: the first window that has them has nothing to compare with).
+  const split = atEdge && windows.some((w) => Number(w.t) === 1 && Number(w.labelled) > 0)
+  const beforeSplit = atEdge && windows.some((w) => Number(w.t) === 0 && Number(w.labelled) > 0)
+  const routerN = new Map<number, number>()
+  for (const r of buckets) {
+    const pt = at(Number(r.t))
+    if (!pt) continue
+    routerN.set(pt.t, Number(r.n))
+    pt.misses = split ? Number(r.misses) : 0
+    pt.bypasses = atEdge ? Number(r.edged) - pt.misses : Number(r.app)
+    if (!atEdge) pt.hits = Number(r.cached)
+    pt.errors = Number(r.errors)
+    pt.blocked = Number(r.blocked)
+    pt.ttfbP90 = ms90(Number(r.p90))
+    pt.ttfbCachedP90 = ms90(Number(r.p90c))
+    pt.ttfbFreshP90 = ms90(Number(r.p90f))
+  }
+  // The ledger's hours and minutes: the window's go to their bucket, the one before's to its total.
+  let hitsBefore = 0
+  let ledgerNow = 0
+  for (const h of hits) {
+    const t = Number(h.t)
+    if (t < from) hitsBefore += Number(h.n)
+    else {
+      const pt = at(t)
+      if (pt) {
+        pt.hits += Number(h.n)
+        ledgerNow += Number(h.n)
+      }
+    }
+  }
+  // CloudFront's own lines, where a bucket has them: its hits alone (not its redirects or errors),
+  // and its time to first byte, which is what the visitor waited.
+  const linesAt = new Map(lineBuckets.map((l) => [Number(l.t), l]))
+  for (const pt of series) {
+    pt.requests = (atEdge ? pt.hits : 0) + (routerN.get(pt.t) ?? 0)
+    const l = linesAt.get(pt.t)
+    if (!l || !Number(l.lines)) continue
+    pt.hits = Number(l.hits)
+    if (Number(l.timed) > 0) {
+      pt.ttfbP90 = ms90(Number(l.p90))
+      pt.ttfbCachedP90 = ms90(Number(l.p90c))
+      pt.ttfbFreshP90 = ms90(Number(l.p90f))
+    }
+  }
+
+  // `routerTimes`: the routers' times where CloudFront's aren't there; off for the window before
+  // where this one has CloudFront's, since the two don't measure the same wait.
+  const totalsOf = (r: Row | undefined, edgeHits: number, l: Lines | undefined, routerTimes: boolean): CdnTotals => {
+    const misses = split ? Number(r?.misses ?? 0) : 0
+    const timed = l && Number(l.timed) > 0
+    const router = (v: number | undefined) => (routerTimes && r ? ms90(Number(v)) : null)
+    return {
+      requests: Number(r?.n ?? 0) + edgeHits,
+      errors: Number(r?.errors ?? 0),
+      ttfbP90: timed ? ms90(Number(l.p90)) : router(r?.p90),
+      ttfbCachedP90: timed ? ms90(Number(l.p90c)) : router(r?.p90c),
+      ttfbFreshP90: timed ? ms90(Number(l.p90f)) : router(r?.p90f),
+      hits: !atEdge ? Number(r?.cached ?? 0) : l && Number(l.lines) ? Number(l.hits) : edgeHits,
+      misses,
+      bypasses: atEdge ? Number(r?.edged ?? 0) - misses : Number(r?.app ?? 0),
+      blocked: Number(r?.blocked ?? 0),
+    }
+  }
+  // The ledger's edge answers for the requests and where they ended; the buckets' hits (CloudFront's
+  // own where it has lines) for the cache's figures.
+  const linesNow = lineWindows.find((l) => Number(l.t) === 1)
+  const totals = totalsOf(windows.find((w) => Number(w.t) === 1), ledgerNow, linesNow, true)
+  totals.hits = series.reduce((a, pt) => a + pt.hits, 0)
+  const wasRow = windows.find((w) => Number(w.t) === 0)
+  const timedNow = !!linesNow && Number(linesNow.timed) > 0
+  const before = wasRow || hitsBefore ? totalsOf(wasRow, hitsBefore, lineWindows.find((l) => Number(l.t) === 0), !timedNow) : null
+
+  const ORDER: PathStep[] = ['edge', 'firewall', 'rules', 'files', 'server', 'app', 'other']
+  const stepOf = (c: number) => {
+    const out: Record<PathStep, number> = { edge: c ? ledgerNow : hitsBefore, firewall: 0, rules: 0, files: 0, server: 0, app: 0, other: 0 }
+    for (const s of steps) if (Number(s.cur) === c && s.step in out) out[s.step] += Number(s.n)
+    return out
+  }
+  const nowPath = stepOf(1)
+  const wasPath = stepOf(0)
+  const path = ORDER.filter((s) => nowPath[s] > 0).map((step) => ({ step, requests: nowPath[step], before: before ? wasPath[step] : null }))
+
+  const isrOf = (c: CacheSplit) => {
+    const series: IsrPoint[] = c.series.map((s) => ({ t: s.t, hits: s.HIT + s.STALE + s.PRERENDER, revalidations: s.REVALIDATED + s.STALE, misses: s.MISS }))
+    const totals: IsrTotals = { hits: 0, revalidations: 0, misses: 0 }
+    for (const pt of series) {
+      totals.hits += pt.hits
+      totals.revalidations += pt.revalidations
+      totals.misses += pt.misses
+    }
+    return { series, totals }
+  }
+  const isr = isrNow.recorded ? { ...isrOf(isrNow), before: isrOf(isrBefore).totals } : null
+
+  const notCachedOf = new Map<NotCached, number>()
+  for (const r of reasons) {
+    const reason = NOT_CACHED[r.reason]
+    if (reason) notCachedOf.set(reason, (notCachedOf.get(reason) ?? 0) + Number(r.n))
+  }
+  const notCached = split ? [...notCachedOf].map(([reason, requests]) => ({ reason, requests })).sort((a, b) => b.requests - a.requests) : null
+  const notCachedPaths = split ? reasonPaths.map((r) => ({ path: r.path, reason: NOT_CACHED[r.reason], requests: Number(r.n) })).filter((r) => r.reason) : null
+  const edges = places.length ? places.map((e) => ({ code: e.code, requests: Number(e.n), hits: Number(e.hits), ttfbP90: ms90(Number(e.p90)) })) : null
+
+  return {
+    range,
+    bucketMs,
+    edge: atEdge,
+    series,
+    totals,
+    before,
+    split,
+    beforeSplit: split && beforeSplit,
+    path,
+    notCached: notCached?.length ? notCached : null,
+    notCachedPaths,
+    edges,
+    functions: regions.map((r) => ({ region: r.region, requests: Number(r.n) })),
+    functionRegions: settings?.regions ?? [],
+    isr,
+  }
 }

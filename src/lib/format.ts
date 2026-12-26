@@ -15,12 +15,16 @@ export const pct = (n: number, digits = 1) => `${n.toFixed(digits)}%`
 /** A rate that may be tiny: 0%, <0.01%, then two decimals. */
 export const rate = (n: number) => (n === 0 ? '0%' : n < 0.01 ? '<0.01%' : `${n.toFixed(2)}%`)
 
+/** A duration. Logs keep whole milliseconds, so what took less than one reads as that, not as 0. */
 export function ms(n: number) {
-  if (n < 1) return `${n.toFixed(2)} ms`
+  if (n < 1) return '<1 ms'
   if (n < 1000) return `${Math.round(n)} ms`
   if (n < 60_000) return `${(n / 1000).toFixed(n < 10_000 ? 2 : 1)} s`
   return `${Math.floor(n / 60_000)}m ${Math.round((n % 60_000) / 1000)}s`
 }
+
+/** `ms` on a chart, whose axis starts at nothing. */
+export const msFrom0 = (n: number) => (n === 0 ? '0 ms' : ms(n))
 
 export function bytes(n: number) {
   if (n < 1024) return `${n} B`

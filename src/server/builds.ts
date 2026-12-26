@@ -113,7 +113,9 @@ export async function acceptLines(id: string, authorization: string | null, read
     if (typeof t !== 'number' || !Number.isFinite(t) || t < 0) return { status: 400, message: 't: Unix milliseconds' }
     if (typeof stream !== 'string' || !STREAMS.has(stream)) return { status: 400, message: 'stream: forkrail, stdout, stderr or step' }
     if (typeof text !== 'string' || text.length > MAX_TEXT) return { status: 400, message: 'text: a string of at most 64 KB' }
-    rows.push({ deployment: id, project: record.project, seq, time: new Date(t).toISOString(), stream, text })
+    // Its deployment's environment, for drains: a building deployment isn't in the routing table
+    // yet. A log server without the column skips it (users.xml's buildlog profile).
+    rows.push({ deployment: id, project: record.project, seq, time: new Date(t).toISOString(), stream, text, environment: record.target })
   }
   await insertBuildLines(rows)
   return { status: 200, message: 'ok' }

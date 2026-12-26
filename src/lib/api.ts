@@ -13,6 +13,10 @@ import type { ActRequest, ActResult, ControlResult, DeployHookCreated, DeployHoo
 import type { LineFilters, LogFilters, Member, Range, UsagePeriodQuery, UsageQuery } from './data/types'
 import { normalizeUsagePeriodQuery, normalizeUsageQuery } from './usage'
 import { DOMAIN_LOOKS, checkDomainsOp, validDomain } from './domains'
+import { DB_LOOKS, type DatabaseDetail, type DbList, type DbOp, checkDbOp } from './databases'
+import { EDGE_CONFIG_LOOKS, type EdgeConfigDetail, type EdgeConfigOp, type EdgeConfigStore, type EdgeConfigVersion, checkEdgeConfigOp } from './edge-config'
+import { FILES_LOOKS, type FilesDetail, type FilesOp, type FilesStore, checkFilesOp } from './files'
+import { DRAINS_LOOKS, type DrainList, type DrainsOp, checkDrainsOp } from './drains'
 import { branchProblem, projectNameProblem } from './git'
 import {
   CHANNELS,
@@ -321,6 +325,14 @@ export const fetchCacheSplit = createServerFn({ method: 'GET' })
   .handler(async ({ data }) => {
     const now = Date.now()
     return { now, split: await (await source()).cacheSplit(data.project, data.range, now) }
+  })
+
+/** A project's CDN section over a window (lib/cdn.ts): null where this install doesn't record it yet. */
+export const fetchCdnOverview = createServerFn({ method: 'GET' })
+  .validator((d: { project: string; range: Range }) => ({ project: checked(d.project, PROJECT, 'project'), range: rangeOf(d.range) }))
+  .handler(async ({ data }) => {
+    const now = Date.now()
+    return { now, cdn: await (await source()).cdnOverview(data.project, data.range, now) }
   })
 
 /** What the routers keep for one deployment of a project: its pages, and its environment's data cache. Null where it can't be listed. */
@@ -691,6 +703,74 @@ export async function askDomains<T = DomainView>(request: DomainsOp): Promise<T>
   return r.result as T
 }
 
+/* ── databases ───────────────────────────────────────────────── */
+
+/**
+ * One op on the install's databases and the provider accounts linked to make
+ * them in (crates/cli/src/databases.rs), through the control function. Looking
+ * is anyone's; a change, a link, a connection or a connection string is a
+ * member's (server/roles.ts), and the function checks again. With sample data,
+ * server/databases-sample.ts answers.
+ */
+export const databasesOp = createServerFn({ method: 'POST' })
+  .validator((d: DbOp) => checkDbOp(d))
+  .handler(async ({ data }): Promise<ControlResult<Json>> => {
+    const src = await source(DB_LOOKS.includes(data.op) ? 'viewer' : 'developer')
+    const viewer = await asker()
+    if (SAMPLE) return (await (await import('../server/databases-sample.ts')).run(data, viewer.login, viewer.role)) as ControlResult<Json>
+    return (await src.act({ action: 'databases', ...data } as ActRequest, viewer.login, viewer.role)) as ControlResult<Json>
+  })
+
+/** Ask `databasesOp` and have its answer, or its refusal as an error. */
+export async function askDatabases<T>(request: DbOp): Promise<T> {
+  const r = await databasesOp({ data: request })
+  if (!r.ok) throw new Error(r.error)
+  return r.result as unknown as T
+}
+
+/* ── Edge Config and Files ───────────────────────────────────── */
+
+/**
+ * One op on the install's Edge Config stores, through the control function
+ * (crates/cli/src/edge_config.rs). Looking is anyone's; a change, a read
+ * token or a connection a member's (server/roles.ts); the function checks again.
+ */
+export const edgeConfigOp = createServerFn({ method: 'POST' })
+  .validator((d: EdgeConfigOp) => checkEdgeConfigOp(d))
+  .handler(async ({ data }) => {
+    const src = await source(EDGE_CONFIG_LOOKS.includes(data.op) ? 'viewer' : 'developer')
+    const viewer = await asker()
+    return (await src.edgeConfig(data, viewer.login, viewer.role)) as ControlResult<Json>
+  })
+
+/** Ask `edgeConfigOp` and have its answer, or its refusal as an error. */
+export async function askEdgeConfig<T>(request: EdgeConfigOp): Promise<T> {
+  const r = await edgeConfigOp({ data: request })
+  if (!r.ok) throw new Error(r.error)
+  return r.result as unknown as T
+}
+
+/**
+ * One op on the install's Files stores, through the control function
+ * (crates/cli/src/files.rs), which reaches their files through the routers.
+ * Looking is anyone's; a change, a token, a connection, an upload or a delete
+ * is a member's (server/roles.ts), and the function checks again.
+ */
+export const filesOp = createServerFn({ method: 'POST' })
+  .validator((d: FilesOp) => checkFilesOp(d))
+  .handler(async ({ data }) => {
+    const src = await source(FILES_LOOKS.includes(data.op) ? 'viewer' : 'developer')
+    const viewer = await asker()
+    return (await src.files(data, viewer.login, viewer.role)) as ControlResult<Json>
+  })
+
+/** Ask `filesOp` and have its answer, or its refusal as an error. */
+export async function askFiles<T>(request: FilesOp): Promise<T> {
+  const r = await filesOp({ data: request })
+  if (!r.ok) throw new Error(r.error)
+  return r.result as unknown as T
+}
+
 /* ── schedules ───────────────────────────────────────────────── */
 
 /**
@@ -879,19 +959,20 @@ export const saveAutoAssign = createServerFn({ method: 'POST' })
  * checks the fields and the role again.
  */
 export const firewallOp = createServerFn({ method: 'POST' })
-  .validator((d: { project: string; request: FirewallOp }) => checkFirewallOp(d))
+  .validator((d: { project: string; request: FirewallOp; install?: boolean }) => ({ ...checkFirewallOp(d), install: d.install === true && (d.request?.op === 'limits' || d.request?.op === 'mitigations') }))
   .handler(async ({ data }) => {
-    // The limits are the install's, in front of every project: an owner's (the control function checks again).
-    const installs = data.request.op === 'limits'
+    // The install's limits stand in front of every project without its own: an owner's. A
+    // project's own are a member's, as its other firewall settings (the control function checks again).
+    const installs = data.install
     const src = await source(FIREWALL_LOOKS.includes(data.request.op) ? 'viewer' : installs ? 'owner' : 'member')
     const viewer = await asker()
     const project = installs ? null : data.project
     return (await src.firewall(project, data.request, viewer.login, viewer.role)) as ControlResult<Json>
   })
 
-/** Ask `firewallOp` and have its answer, or its refusal as an error. */
-export async function askFirewall<T>(project: string, request: FirewallOp): Promise<T> {
-  const r = await firewallOp({ data: { project, request } })
+/** Ask `firewallOp` and have its answer, or its refusal as an error; `install` for the install's limits instead of the project's. */
+export async function askFirewall<T>(project: string, request: FirewallOp, install?: boolean): Promise<T> {
+  const r = await firewallOp({ data: { project, request, ...(install ? { install } : {}) } })
   if (!r.ok) throw new Error(r.error)
   return r.result as T
 }
@@ -1247,6 +1328,38 @@ export const deployHooksOp = createServerFn({ method: 'POST' })
     return { ok: true, result: { ...made, url: deployHookUrl(origin, data.project, made.secret) } } as ControlResult<Json>
   })
 
+/* ── drains ──────────────────────────────────────────────────── */
+
+/**
+ * One op on a project's drains (crates/cli/src/drains.rs), through the control function: the list
+ * comes with what each delivered in the last day (server/drains.ts). Looking is anyone's; the rest
+ * is a member's (server/roles.ts), and the function checks again. With sample data,
+ * server/drains-sample.ts answers and nothing is sent.
+ */
+export const drainsOp = createServerFn({ method: 'POST' })
+  .validator((d: DrainsOp) => checkDrainsOp(d))
+  .handler(async ({ data }): Promise<ControlResult<Json>> => {
+    const src = await source(DRAINS_LOOKS.includes(data.op) ? 'viewer' : 'developer')
+    const viewer = await asker()
+    if (SAMPLE) return (await (await import('../server/drains-sample.ts')).run(data, viewer.login)) as ControlResult<Json>
+    if (data.op === 'list') {
+      try {
+        const list = await (await import('../server/drains.ts')).listDrains(data.project, viewer.login, 'dashboard', viewer.role)
+        return { ok: true, result: list as unknown as Json }
+      } catch (e) {
+        return { ok: false, error: (e as Error).message }
+      }
+    }
+    return (await src.act({ action: 'drains', ...data } as ActRequest, viewer.login, viewer.role)) as ControlResult<Json>
+  })
+
+/** Ask `drainsOp` and have its answer, or its refusal as an error. */
+export async function askDrains<T>(request: DrainsOp): Promise<T> {
+  const r = await drainsOp({ data: request })
+  if (!r.ok) throw new Error(r.error)
+  return r.result as unknown as T
+}
+
 /* ── notifications, the team's email, webhooks ──────────────── */
 
 /**
@@ -1473,6 +1586,8 @@ export const q = {
     queryOptions({ queryKey: ['next-build', project, id], queryFn: () => fetchNextBuild({ data: { project, id } }), staleTime: Infinity, retry: 1 }),
   cacheSplit: (project: string | undefined, range: Range) =>
     queryOptions({ queryKey: ['cache', project ?? '*', 'split', range], queryFn: () => fetchCacheSplit({ data: { project, range } }), refetchInterval: 30_000, refetchIntervalInBackground: false }),
+  cdnOverview: (project: string, range: Range) =>
+    queryOptions({ queryKey: ['cdn', project, range], queryFn: () => fetchCdnOverview({ data: { project, range } }), refetchInterval: 30_000, refetchIntervalInBackground: false }),
   /** The Observability tabs: refreshed as the Overview is. */
   functionStats: (project: string | undefined, range: Range) =>
     queryOptions({ queryKey: ['obs-functions', project ?? '*', range], queryFn: () => fetchFunctionStats({ data: { project, range } }), refetchInterval: 30_000, refetchIntervalInBackground: false }),
@@ -1542,6 +1657,17 @@ export const q = {
   shell: () => queryOptions({ queryKey: ['shell'], queryFn: () => fetchShell(), staleTime: 5 * 60_000 }),
   /** A change through `domainsOp` invalidates ['domains'] and ['domain-plan']. */
   domains: (project?: string) => queryOptions({ queryKey: ['domains', project ?? '*'], queryFn: () => fetchDomains({ data: { project } }) }),
+  /** The databases and linked provider accounts, and one database's page. A change invalidates ['databases']. */
+  databases: () => queryOptions({ queryKey: ['databases'], queryFn: () => askDatabases<DbList>({ op: 'list' }).then((r) => ({ now: Date.now(), ...r })) }),
+  database: (id: string) => queryOptions({ queryKey: ['databases', id], queryFn: () => askDatabases<DatabaseDetail>({ op: 'get', id }).then((r) => ({ ...r, now: Date.now() })) }),
+  /** The install's Edge Config stores. A change through `edgeConfigOp` invalidates ['edge-config']. */
+  edgeConfigs: () => queryOptions({ queryKey: ['edge-config'], queryFn: () => askEdgeConfig<{ stores: EdgeConfigStore[] }>({ op: 'list' }).then((r) => ({ now: Date.now(), stores: r.stores })) }),
+  edgeConfig: (id: string) => queryOptions({ queryKey: ['edge-config', id], queryFn: () => askEdgeConfig<EdgeConfigDetail>({ op: 'get', id }).then((r) => ({ ...r, now: Date.now() })) }),
+  edgeConfigVersions: (id: string) =>
+    queryOptions({ queryKey: ['edge-config', id, 'versions'], queryFn: () => askEdgeConfig<{ versions: EdgeConfigVersion[] }>({ op: 'versions', id }).then((r) => ({ now: Date.now(), versions: r.versions })) }),
+  /** The install's Files stores and one store's page. A change through `filesOp` invalidates ['files']. */
+  filesStores: () => queryOptions({ queryKey: ['files'], queryFn: () => askFiles<{ ready: boolean; stores: FilesStore[] }>({ op: 'list' }).then((r) => ({ now: Date.now(), ...r })) }),
+  filesStore: (id: string) => queryOptions({ queryKey: ['files', id], queryFn: () => askFiles<FilesDetail>({ op: 'get', id }).then((r) => ({ ...r, now: Date.now() })) }),
   domainPlan: (domain: string, project: string) =>
     queryOptions({ queryKey: ['domain-plan', project, domain], queryFn: () => fetchDomainPlan({ data: { domain, project } }), staleTime: 30_000 }),
   env: (project?: string) => queryOptions({ queryKey: ['env', project ?? '*'], queryFn: () => fetchEnv({ data: { project } }) }),
@@ -1637,6 +1763,8 @@ export const q = {
       getNextPageParam: (last) => (last.events.length >= EVENTS_PAGE ? last.events[last.events.length - 1].time : undefined),
       retry: 1,
     }),
+  /** A project's drains, each with its last day of deliveries. A change invalidates ['drains', project]. */
+  drains: (project: string) => queryOptions({ queryKey: ['drains', project], queryFn: () => askDrains<DrainList>({ op: 'list', project }), refetchInterval: 15_000 }),
   /** A change through `deployHooksOp` invalidates ['deploy-hooks', project]. */
   deployHooks: (project: string) => queryOptions({ queryKey: ['deploy-hooks', project], queryFn: () => fetchDeployHooks({ data: { project } }) }),
   /** The bell's: asked again every minute while the page is visible. */

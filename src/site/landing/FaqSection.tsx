@@ -14,7 +14,7 @@ const QUESTIONS = [
   },
   {
     q: 'WebSockets?',
-    a: 'Not yet. They are planned after edge regions.',
+    a: 'Yes. Functions accept WebSocket connections as they do on Vercel, so apps that use ws, Socket.IO, Hono or upgradeWebSocket() run unchanged. Each socket stays open up to the function’s maxDuration, then the client reconnects.',
   },
   {
     q: 'Databases, key-value and file storage?',

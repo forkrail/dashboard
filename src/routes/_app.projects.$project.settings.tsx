@@ -7,6 +7,7 @@ import { toast } from 'sonner'
 import { openDeploymentAction, useDeploymentActions } from '#/components/actions'
 import { CacheSettings } from '#/components/cache-view'
 import { DeployHooksCard } from '#/components/deploy-hooks'
+import { DrainsCard } from '#/components/drains-view'
 import { useDomainChange } from '#/components/dialogs'
 import { useProjectName } from '#/components/project-name'
 import { GitRepositoryCard, RootDirectoryCard } from '#/components/git-repository'
@@ -37,7 +38,7 @@ import { cn } from '#/lib/utils'
 import { Bone, PageSkeleton, SettingsSkeleton } from '#/components/skeletons'
 
 /** The page shows one section at a time, named in the address (`?section=git`). */
-const SECTIONS = ['general', 'build', 'functions', 'git', 'deployments', 'protection', 'caches', 'advanced'] as const
+const SECTIONS = ['general', 'build', 'functions', 'git', 'deployments', 'protection', 'caches', 'drains', 'advanced'] as const
 type Section = (typeof SECTIONS)[number]
 const isSection = (v: unknown): v is Section => typeof v === 'string' && (SECTIONS as readonly string[]).includes(v)
 
@@ -86,6 +87,7 @@ function SettingsPage() {
     { label: 'Deployments', section: 'deployments' },
     { label: 'Deployment Protection', section: 'protection' },
     { label: 'Caches', section: 'caches' },
+    { label: 'Drains', section: 'drains' },
     { label: 'Advanced', section: 'advanced' },
   ]
   const section = nav.some((n) => n.section === chosen) ? chosen! : 'general'
@@ -158,6 +160,8 @@ function SettingsPage() {
           )}
 
           {section === 'caches' && <CacheSettings key={`${tag ?? ''}:${path ?? ''}`} project={project} next={data.functions?.production?.framework === 'Next.js'} pick={tag ? { mode: 'tag', value: tag } : path ? { mode: 'path', value: path } : null} />}
+
+          {section === 'drains' && <DrainsCard project={project} />}
 
           {section === 'advanced' && (
             <>

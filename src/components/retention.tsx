@@ -188,7 +188,7 @@ function KeptAnyway() {
       <div className="max-w-xs space-y-1 text-left text-xs">
         <p className="font-medium">Kept whatever its age:</p>
         <ul className="list-disc space-y-0.5 pl-4">
-          {(['production', 'newest', 'newest_production', 'newest_preview', 'rollback_target', 'branch_domain', 'custom_domain', 'active_branch', 'newest_failed'] as const).map((e) => (
+          {(['production', 'newest', 'newest_production', 'newest_preview', 'rollback_target', 'branch_domain', 'custom_domain', 'active_branch', 'newest_failed', 'workflow_runs'] as const).map((e) => (
             <li key={e}>{EXCEPTION_WORDS[e]}</li>
           ))}
         </ul>

@@ -531,3 +531,41 @@
     background: transparent;
   }
 }
+
+/*
+ * A page that shows many figures at once (the CDN section) reads one step
+ * smaller: 15 → 13 px text, 13 → 12 px meta, smaller titles and figures. The
+ * same sizes as everywhere else, a step down, so its shared parts (lists,
+ * forms, charts) follow without their own variants. A `leading-*` beside a
+ * size still wins, as it does outside.
+ */
+@layer utilities {
+  .dense .text-xs {
+    font-size: 0.75rem;
+    line-height: var(--tw-leading, 1rem);
+  }
+  .dense .text-sm {
+    font-size: 0.8125rem;
+    line-height: var(--tw-leading, 1.25rem);
+  }
+  .dense .text-base {
+    font-size: 0.875rem;
+    line-height: var(--tw-leading, 1.25rem);
+  }
+  .dense .text-xl {
+    font-size: 1.125rem;
+    line-height: var(--tw-leading, 1.5rem);
+  }
+  .dense .text-2xl {
+    font-size: 1.25rem;
+    line-height: var(--tw-leading, 1.75rem);
+  }
+  .dense .text-3xl {
+    font-size: 1.5rem;
+    line-height: var(--tw-leading, 2rem);
+  }
+  .dense .title {
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+  }
+}

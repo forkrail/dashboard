@@ -49,10 +49,12 @@ import { Route as AppSettingsDeploymentsRouteImport } from './routes/_app.settin
 import { Route as AppSettingsEmailRouteImport } from './routes/_app.settings.email'
 import { Route as AppSettingsGitRouteImport } from './routes/_app.settings.git'
 import { Route as AppSettingsHostingRouteImport } from './routes/_app.settings.hosting'
+import { Route as AppSettingsIntegrationsRouteImport } from './routes/_app.settings.integrations'
 import { Route as AppSettingsMembersRouteImport } from './routes/_app.settings.members'
 import { Route as AppSettingsSpendRouteImport } from './routes/_app.settings.spend'
 import { Route as AppSettingsUpdatesRouteImport } from './routes/_app.settings.updates'
 import { Route as AppSettingsWebhooksRouteImport } from './routes/_app.settings.webhooks'
+import { Route as AppStorageIndexRouteImport } from './routes/_app.storage.index'
 import { Route as ApiGithubWebhookRouteImport } from './routes/api.github.webhook'
 import { Route as ApiIconProjectRouteImport } from './routes/api.icon.$project'
 import { Route as ApiV1SplatRouteImport } from './routes/api.v1.$'
@@ -61,6 +63,7 @@ import { Route as AppAccountNotificationsVerifyRouteImport } from './routes/_app
 import { Route as AppProjectsProjectIndexRouteImport } from './routes/_app.projects.$project.index'
 import { Route as AppProjectsProjectAnalyticsRouteImport } from './routes/_app.projects.$project.analytics'
 import { Route as AppProjectsProjectCacheRouteImport } from './routes/_app.projects.$project.cache'
+import { Route as AppProjectsProjectCdnRouteImport } from './routes/_app.projects.$project.cdn'
 import { Route as AppProjectsProjectDomainsRouteImport } from './routes/_app.projects.$project.domains'
 import { Route as AppProjectsProjectEnvironmentVariablesRouteImport } from './routes/_app.projects.$project.environment-variables'
 import { Route as AppProjectsProjectFirewallRouteImport } from './routes/_app.projects.$project.firewall'
@@ -69,9 +72,17 @@ import { Route as AppProjectsProjectObservabilityRouteImport } from './routes/_a
 import { Route as AppProjectsProjectRedirectsRouteImport } from './routes/_app.projects.$project.redirects'
 import { Route as AppProjectsProjectRoutingRouteImport } from './routes/_app.projects.$project.routing'
 import { Route as AppProjectsProjectSettingsRouteImport } from './routes/_app.projects.$project.settings'
+import { Route as AppStorageDatabasesDbRouteImport } from './routes/_app.storage.databases.$db'
+import { Route as AppStorageEdgeConfigStoreRouteImport } from './routes/_app.storage.edge-config.$store'
+import { Route as AppStorageFilesStoreRouteImport } from './routes/_app.storage.files.$store'
 import { Route as ApiBuildsIdLogRouteImport } from './routes/api.builds.$id.log'
 import { Route as ApiDeployHooksProjectSecretRouteImport } from './routes/api.deploy-hooks.$project.$secret'
 import { Route as ApiPreviewProjectIdRouteImport } from './routes/api.preview.$project.$id'
+import { Route as AppProjectsProjectCdnIndexRouteImport } from './routes/_app.projects.$project.cdn.index'
+import { Route as AppProjectsProjectCdnCachesRouteImport } from './routes/_app.projects.$project.cdn.caches'
+import { Route as AppProjectsProjectCdnRedirectsRouteImport } from './routes/_app.projects.$project.cdn.redirects'
+import { Route as AppProjectsProjectCdnRoutingOrderRouteImport } from './routes/_app.projects.$project.cdn.routing-order'
+import { Route as AppProjectsProjectCdnRulesRouteImport } from './routes/_app.projects.$project.cdn.rules'
 import { Route as AppProjectsProjectDeploymentsIndexRouteImport } from './routes/_app.projects.$project.deployments.index'
 import { Route as AppProjectsProjectDeploymentsIdRouteImport } from './routes/_app.projects.$project.deployments.$id'
 import { Route as AppProjectsProjectFirewallIndexRouteImport } from './routes/_app.projects.$project.firewall.index'
@@ -85,11 +96,12 @@ import { Route as AppProjectsProjectObservabilityExternalApisRouteImport } from 
 import { Route as AppProjectsProjectObservabilityFunctionsRouteImport } from './routes/_app.projects.$project.observability.functions'
 import { Route as AppProjectsProjectObservabilityMiddlewareRouteImport } from './routes/_app.projects.$project.observability.middleware'
 import { Route as AppProjectsProjectObservabilityRequestsRouteImport } from './routes/_app.projects.$project.observability.requests'
-import { Route as AppProjectsProjectRoutingIndexRouteImport } from './routes/_app.projects.$project.routing.index'
-import { Route as AppProjectsProjectRoutingRedirectsRouteImport } from './routes/_app.projects.$project.routing.redirects'
-import { Route as AppProjectsProjectRoutingRulesRouteImport } from './routes/_app.projects.$project.routing.rules'
 import { Route as AppProjectsProjectSchedulesIndexRouteImport } from './routes/_app.projects.$project.schedules.index'
 import { Route as AppProjectsProjectSchedulesScheduleRouteImport } from './routes/_app.projects.$project.schedules.$schedule'
+import { Route as AppProjectsProjectWorkflowsIndexRouteImport } from './routes/_app.projects.$project.workflows.index'
+import { Route as AppProjectsProjectWorkflowsRunRouteImport } from './routes/_app.projects.$project.workflows.$run'
+import { Route as AppProjectsProjectWorkflowsQueuesIndexRouteImport } from './routes/_app.projects.$project.workflows.queues.index'
+import { Route as AppProjectsProjectWorkflowsQueuesTopicRouteImport } from './routes/_app.projects.$project.workflows.queues.$topic'
 
 const AppRoute = AppRouteImport.update({
   id: '/_app',
@@ -294,6 +306,11 @@ const AppSettingsHostingRoute = AppSettingsHostingRouteImport.update({
   path: '/hosting',
   getParentRoute: () => AppSettingsRoute,
 } as any)
+const AppSettingsIntegrationsRoute = AppSettingsIntegrationsRouteImport.update({
+  id: '/integrations',
+  path: '/integrations',
+  getParentRoute: () => AppSettingsRoute,
+} as any)
 const AppSettingsMembersRoute = AppSettingsMembersRouteImport.update({
   id: '/members',
   path: '/members',
@@ -313,6 +330,11 @@ const AppSettingsWebhooksRoute = AppSettingsWebhooksRouteImport.update({
   id: '/webhooks',
   path: '/webhooks',
   getParentRoute: () => AppSettingsRoute,
+} as any)
+const AppStorageIndexRoute = AppStorageIndexRouteImport.update({
+  id: '/storage/',
+  path: '/storage/',
+  getParentRoute: () => AppRoute,
 } as any)
 const ApiGithubWebhookRoute = ApiGithubWebhookRouteImport.update({
   id: '/api/github/webhook',
@@ -355,6 +377,11 @@ const AppProjectsProjectAnalyticsRoute =
 const AppProjectsProjectCacheRoute = AppProjectsProjectCacheRouteImport.update({
   id: '/cache',
   path: '/cache',
+  getParentRoute: () => AppProjectsProjectRoute,
+} as any)
+const AppProjectsProjectCdnRoute = AppProjectsProjectCdnRouteImport.update({
+  id: '/cdn',
+  path: '/cdn',
   getParentRoute: () => AppProjectsProjectRoute,
 } as any)
 const AppProjectsProjectDomainsRoute =
@@ -404,6 +431,22 @@ const AppProjectsProjectSettingsRoute =
     path: '/settings',
     getParentRoute: () => AppProjectsProjectRoute,
   } as any)
+const AppStorageDatabasesDbRoute = AppStorageDatabasesDbRouteImport.update({
+  id: '/storage/databases/$db',
+  path: '/storage/databases/$db',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppStorageEdgeConfigStoreRoute =
+  AppStorageEdgeConfigStoreRouteImport.update({
+    id: '/storage/edge-config/$store',
+    path: '/storage/edge-config/$store',
+    getParentRoute: () => AppRoute,
+  } as any)
+const AppStorageFilesStoreRoute = AppStorageFilesStoreRouteImport.update({
+  id: '/storage/files/$store',
+  path: '/storage/files/$store',
+  getParentRoute: () => AppRoute,
+} as any)
 const ApiBuildsIdLogRoute = ApiBuildsIdLogRouteImport.update({
   id: '/api/builds/$id/log',
   path: '/api/builds/$id/log',
@@ -420,6 +463,36 @@ const ApiPreviewProjectIdRoute = ApiPreviewProjectIdRouteImport.update({
   path: '/api/preview/$project/$id',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AppProjectsProjectCdnIndexRoute =
+  AppProjectsProjectCdnIndexRouteImport.update({
+    id: '/',
+    path: '/',
+    getParentRoute: () => AppProjectsProjectCdnRoute,
+  } as any)
+const AppProjectsProjectCdnCachesRoute =
+  AppProjectsProjectCdnCachesRouteImport.update({
+    id: '/caches',
+    path: '/caches',
+    getParentRoute: () => AppProjectsProjectCdnRoute,
+  } as any)
+const AppProjectsProjectCdnRedirectsRoute =
+  AppProjectsProjectCdnRedirectsRouteImport.update({
+    id: '/redirects',
+    path: '/redirects',
+    getParentRoute: () => AppProjectsProjectCdnRoute,
+  } as any)
+const AppProjectsProjectCdnRoutingOrderRoute =
+  AppProjectsProjectCdnRoutingOrderRouteImport.update({
+    id: '/routing-order',
+    path: '/routing-order',
+    getParentRoute: () => AppProjectsProjectCdnRoute,
+  } as any)
+const AppProjectsProjectCdnRulesRoute =
+  AppProjectsProjectCdnRulesRouteImport.update({
+    id: '/rules',
+    path: '/rules',
+    getParentRoute: () => AppProjectsProjectCdnRoute,
+  } as any)
 const AppProjectsProjectDeploymentsIndexRoute =
   AppProjectsProjectDeploymentsIndexRouteImport.update({
     id: '/deployments/',
@@ -498,24 +571,6 @@ const AppProjectsProjectObservabilityRequestsRoute =
     path: '/requests',
     getParentRoute: () => AppProjectsProjectObservabilityRoute,
   } as any)
-const AppProjectsProjectRoutingIndexRoute =
-  AppProjectsProjectRoutingIndexRouteImport.update({
-    id: '/',
-    path: '/',
-    getParentRoute: () => AppProjectsProjectRoutingRoute,
-  } as any)
-const AppProjectsProjectRoutingRedirectsRoute =
-  AppProjectsProjectRoutingRedirectsRouteImport.update({
-    id: '/redirects',
-    path: '/redirects',
-    getParentRoute: () => AppProjectsProjectRoutingRoute,
-  } as any)
-const AppProjectsProjectRoutingRulesRoute =
-  AppProjectsProjectRoutingRulesRouteImport.update({
-    id: '/rules',
-    path: '/rules',
-    getParentRoute: () => AppProjectsProjectRoutingRoute,
-  } as any)
 const AppProjectsProjectSchedulesIndexRoute =
   AppProjectsProjectSchedulesIndexRouteImport.update({
     id: '/schedules/',
@@ -526,6 +581,30 @@ const AppProjectsProjectSchedulesScheduleRoute =
   AppProjectsProjectSchedulesScheduleRouteImport.update({
     id: '/schedules/$schedule',
     path: '/schedules/$schedule',
+    getParentRoute: () => AppProjectsProjectRoute,
+  } as any)
+const AppProjectsProjectWorkflowsIndexRoute =
+  AppProjectsProjectWorkflowsIndexRouteImport.update({
+    id: '/workflows/',
+    path: '/workflows/',
+    getParentRoute: () => AppProjectsProjectRoute,
+  } as any)
+const AppProjectsProjectWorkflowsRunRoute =
+  AppProjectsProjectWorkflowsRunRouteImport.update({
+    id: '/workflows/$run',
+    path: '/workflows/$run',
+    getParentRoute: () => AppProjectsProjectRoute,
+  } as any)
+const AppProjectsProjectWorkflowsQueuesIndexRoute =
+  AppProjectsProjectWorkflowsQueuesIndexRouteImport.update({
+    id: '/workflows/queues/',
+    path: '/workflows/queues/',
+    getParentRoute: () => AppProjectsProjectRoute,
+  } as any)
+const AppProjectsProjectWorkflowsQueuesTopicRoute =
+  AppProjectsProjectWorkflowsQueuesTopicRouteImport.update({
+    id: '/workflows/queues/$topic',
+    path: '/workflows/queues/$topic',
     getParentRoute: () => AppProjectsProjectRoute,
   } as any)
 
@@ -566,6 +645,7 @@ export interface FileRoutesByFullPath {
   '/settings/email': typeof AppSettingsEmailRoute
   '/settings/git': typeof AppSettingsGitRoute
   '/settings/hosting': typeof AppSettingsHostingRoute
+  '/settings/integrations': typeof AppSettingsIntegrationsRoute
   '/settings/members': typeof AppSettingsMembersRoute
   '/settings/spend': typeof AppSettingsSpendRoute
   '/settings/updates': typeof AppSettingsUpdatesRoute
@@ -576,22 +656,31 @@ export interface FileRoutesByFullPath {
   '/account/': typeof AppAccountIndexRoute
   '/observability/': typeof AppObservabilityIndexRoute
   '/settings/': typeof AppSettingsIndexRoute
+  '/storage/': typeof AppStorageIndexRoute
   '/account/notifications/verify': typeof AppAccountNotificationsVerifyRoute
   '/projects/$project/analytics': typeof AppProjectsProjectAnalyticsRoute
   '/projects/$project/cache': typeof AppProjectsProjectCacheRoute
+  '/projects/$project/cdn': typeof AppProjectsProjectCdnRouteWithChildren
   '/projects/$project/domains': typeof AppProjectsProjectDomainsRoute
   '/projects/$project/environment-variables': typeof AppProjectsProjectEnvironmentVariablesRoute
   '/projects/$project/firewall': typeof AppProjectsProjectFirewallRouteWithChildren
   '/projects/$project/logs': typeof AppProjectsProjectLogsRoute
   '/projects/$project/observability': typeof AppProjectsProjectObservabilityRouteWithChildren
   '/projects/$project/redirects': typeof AppProjectsProjectRedirectsRoute
-  '/projects/$project/routing': typeof AppProjectsProjectRoutingRouteWithChildren
+  '/projects/$project/routing': typeof AppProjectsProjectRoutingRoute
   '/projects/$project/settings': typeof AppProjectsProjectSettingsRoute
+  '/storage/databases/$db': typeof AppStorageDatabasesDbRoute
+  '/storage/edge-config/$store': typeof AppStorageEdgeConfigStoreRoute
+  '/storage/files/$store': typeof AppStorageFilesStoreRoute
   '/api/builds/$id/log': typeof ApiBuildsIdLogRoute
   '/api/deploy-hooks/$project/$secret': typeof ApiDeployHooksProjectSecretRoute
   '/api/preview/$project/$id': typeof ApiPreviewProjectIdRoute
   '/account/notifications/': typeof AppAccountNotificationsIndexRoute
   '/projects/$project/': typeof AppProjectsProjectIndexRoute
+  '/projects/$project/cdn/caches': typeof AppProjectsProjectCdnCachesRoute
+  '/projects/$project/cdn/redirects': typeof AppProjectsProjectCdnRedirectsRoute
+  '/projects/$project/cdn/routing-order': typeof AppProjectsProjectCdnRoutingOrderRoute
+  '/projects/$project/cdn/rules': typeof AppProjectsProjectCdnRulesRoute
   '/projects/$project/deployments/$id': typeof AppProjectsProjectDeploymentsIdRoute
   '/projects/$project/firewall/blocked': typeof AppProjectsProjectFirewallBlockedRoute
   '/projects/$project/firewall/ddos': typeof AppProjectsProjectFirewallDdosRoute
@@ -602,14 +691,16 @@ export interface FileRoutesByFullPath {
   '/projects/$project/observability/functions': typeof AppProjectsProjectObservabilityFunctionsRoute
   '/projects/$project/observability/middleware': typeof AppProjectsProjectObservabilityMiddlewareRoute
   '/projects/$project/observability/requests': typeof AppProjectsProjectObservabilityRequestsRoute
-  '/projects/$project/routing/redirects': typeof AppProjectsProjectRoutingRedirectsRoute
-  '/projects/$project/routing/rules': typeof AppProjectsProjectRoutingRulesRoute
   '/projects/$project/schedules/$schedule': typeof AppProjectsProjectSchedulesScheduleRoute
+  '/projects/$project/workflows/$run': typeof AppProjectsProjectWorkflowsRunRoute
+  '/projects/$project/cdn/': typeof AppProjectsProjectCdnIndexRoute
   '/projects/$project/deployments/': typeof AppProjectsProjectDeploymentsIndexRoute
   '/projects/$project/firewall/': typeof AppProjectsProjectFirewallIndexRoute
   '/projects/$project/observability/': typeof AppProjectsProjectObservabilityIndexRoute
-  '/projects/$project/routing/': typeof AppProjectsProjectRoutingIndexRoute
   '/projects/$project/schedules/': typeof AppProjectsProjectSchedulesIndexRoute
+  '/projects/$project/workflows/': typeof AppProjectsProjectWorkflowsIndexRoute
+  '/projects/$project/workflows/queues/$topic': typeof AppProjectsProjectWorkflowsQueuesTopicRoute
+  '/projects/$project/workflows/queues/': typeof AppProjectsProjectWorkflowsQueuesIndexRoute
 }
 export interface FileRoutesByTo {
   '/install': typeof InstallRoute
@@ -644,6 +735,7 @@ export interface FileRoutesByTo {
   '/settings/email': typeof AppSettingsEmailRoute
   '/settings/git': typeof AppSettingsGitRoute
   '/settings/hosting': typeof AppSettingsHostingRoute
+  '/settings/integrations': typeof AppSettingsIntegrationsRoute
   '/settings/members': typeof AppSettingsMembersRoute
   '/settings/spend': typeof AppSettingsSpendRoute
   '/settings/updates': typeof AppSettingsUpdatesRoute
@@ -654,6 +746,7 @@ export interface FileRoutesByTo {
   '/account': typeof AppAccountIndexRoute
   '/observability': typeof AppObservabilityIndexRoute
   '/settings': typeof AppSettingsIndexRoute
+  '/storage': typeof AppStorageIndexRoute
   '/account/notifications/verify': typeof AppAccountNotificationsVerifyRoute
   '/projects/$project/analytics': typeof AppProjectsProjectAnalyticsRoute
   '/projects/$project/cache': typeof AppProjectsProjectCacheRoute
@@ -661,12 +754,20 @@ export interface FileRoutesByTo {
   '/projects/$project/environment-variables': typeof AppProjectsProjectEnvironmentVariablesRoute
   '/projects/$project/logs': typeof AppProjectsProjectLogsRoute
   '/projects/$project/redirects': typeof AppProjectsProjectRedirectsRoute
+  '/projects/$project/routing': typeof AppProjectsProjectRoutingRoute
   '/projects/$project/settings': typeof AppProjectsProjectSettingsRoute
+  '/storage/databases/$db': typeof AppStorageDatabasesDbRoute
+  '/storage/edge-config/$store': typeof AppStorageEdgeConfigStoreRoute
+  '/storage/files/$store': typeof AppStorageFilesStoreRoute
   '/api/builds/$id/log': typeof ApiBuildsIdLogRoute
   '/api/deploy-hooks/$project/$secret': typeof ApiDeployHooksProjectSecretRoute
   '/api/preview/$project/$id': typeof ApiPreviewProjectIdRoute
   '/account/notifications': typeof AppAccountNotificationsIndexRoute
   '/projects/$project': typeof AppProjectsProjectIndexRoute
+  '/projects/$project/cdn/caches': typeof AppProjectsProjectCdnCachesRoute
+  '/projects/$project/cdn/redirects': typeof AppProjectsProjectCdnRedirectsRoute
+  '/projects/$project/cdn/routing-order': typeof AppProjectsProjectCdnRoutingOrderRoute
+  '/projects/$project/cdn/rules': typeof AppProjectsProjectCdnRulesRoute
   '/projects/$project/deployments/$id': typeof AppProjectsProjectDeploymentsIdRoute
   '/projects/$project/firewall/blocked': typeof AppProjectsProjectFirewallBlockedRoute
   '/projects/$project/firewall/ddos': typeof AppProjectsProjectFirewallDdosRoute
@@ -677,14 +778,16 @@ export interface FileRoutesByTo {
   '/projects/$project/observability/functions': typeof AppProjectsProjectObservabilityFunctionsRoute
   '/projects/$project/observability/middleware': typeof AppProjectsProjectObservabilityMiddlewareRoute
   '/projects/$project/observability/requests': typeof AppProjectsProjectObservabilityRequestsRoute
-  '/projects/$project/routing/redirects': typeof AppProjectsProjectRoutingRedirectsRoute
-  '/projects/$project/routing/rules': typeof AppProjectsProjectRoutingRulesRoute
   '/projects/$project/schedules/$schedule': typeof AppProjectsProjectSchedulesScheduleRoute
+  '/projects/$project/workflows/$run': typeof AppProjectsProjectWorkflowsRunRoute
+  '/projects/$project/cdn': typeof AppProjectsProjectCdnIndexRoute
   '/projects/$project/deployments': typeof AppProjectsProjectDeploymentsIndexRoute
   '/projects/$project/firewall': typeof AppProjectsProjectFirewallIndexRoute
   '/projects/$project/observability': typeof AppProjectsProjectObservabilityIndexRoute
-  '/projects/$project/routing': typeof AppProjectsProjectRoutingIndexRoute
   '/projects/$project/schedules': typeof AppProjectsProjectSchedulesIndexRoute
+  '/projects/$project/workflows': typeof AppProjectsProjectWorkflowsIndexRoute
+  '/projects/$project/workflows/queues/$topic': typeof AppProjectsProjectWorkflowsQueuesTopicRoute
+  '/projects/$project/workflows/queues': typeof AppProjectsProjectWorkflowsQueuesIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -725,6 +828,7 @@ export interface FileRoutesById {
   '/_app/settings/email': typeof AppSettingsEmailRoute
   '/_app/settings/git': typeof AppSettingsGitRoute
   '/_app/settings/hosting': typeof AppSettingsHostingRoute
+  '/_app/settings/integrations': typeof AppSettingsIntegrationsRoute
   '/_app/settings/members': typeof AppSettingsMembersRoute
   '/_app/settings/spend': typeof AppSettingsSpendRoute
   '/_app/settings/updates': typeof AppSettingsUpdatesRoute
@@ -735,22 +839,31 @@ export interface FileRoutesById {
   '/_app/account/': typeof AppAccountIndexRoute
   '/_app/observability/': typeof AppObservabilityIndexRoute
   '/_app/settings/': typeof AppSettingsIndexRoute
+  '/_app/storage/': typeof AppStorageIndexRoute
   '/_app/account/notifications/verify': typeof AppAccountNotificationsVerifyRoute
   '/_app/projects/$project/analytics': typeof AppProjectsProjectAnalyticsRoute
   '/_app/projects/$project/cache': typeof AppProjectsProjectCacheRoute
+  '/_app/projects/$project/cdn': typeof AppProjectsProjectCdnRouteWithChildren
   '/_app/projects/$project/domains': typeof AppProjectsProjectDomainsRoute
   '/_app/projects/$project/environment-variables': typeof AppProjectsProjectEnvironmentVariablesRoute
   '/_app/projects/$project/firewall': typeof AppProjectsProjectFirewallRouteWithChildren
   '/_app/projects/$project/logs': typeof AppProjectsProjectLogsRoute
   '/_app/projects/$project/observability': typeof AppProjectsProjectObservabilityRouteWithChildren
   '/_app/projects/$project/redirects': typeof AppProjectsProjectRedirectsRoute
-  '/_app/projects/$project/routing': typeof AppProjectsProjectRoutingRouteWithChildren
+  '/_app/projects/$project/routing': typeof AppProjectsProjectRoutingRoute
   '/_app/projects/$project/settings': typeof AppProjectsProjectSettingsRoute
+  '/_app/storage/databases/$db': typeof AppStorageDatabasesDbRoute
+  '/_app/storage/edge-config/$store': typeof AppStorageEdgeConfigStoreRoute
+  '/_app/storage/files/$store': typeof AppStorageFilesStoreRoute
   '/api/builds/$id/log': typeof ApiBuildsIdLogRoute
   '/api/deploy-hooks/$project/$secret': typeof ApiDeployHooksProjectSecretRoute
   '/api/preview/$project/$id': typeof ApiPreviewProjectIdRoute
   '/_app/account/notifications/': typeof AppAccountNotificationsIndexRoute
   '/_app/projects/$project/': typeof AppProjectsProjectIndexRoute
+  '/_app/projects/$project/cdn/caches': typeof AppProjectsProjectCdnCachesRoute
+  '/_app/projects/$project/cdn/redirects': typeof AppProjectsProjectCdnRedirectsRoute
+  '/_app/projects/$project/cdn/routing-order': typeof AppProjectsProjectCdnRoutingOrderRoute
+  '/_app/projects/$project/cdn/rules': typeof AppProjectsProjectCdnRulesRoute
   '/_app/projects/$project/deployments/$id': typeof AppProjectsProjectDeploymentsIdRoute
   '/_app/projects/$project/firewall/blocked': typeof AppProjectsProjectFirewallBlockedRoute
   '/_app/projects/$project/firewall/ddos': typeof AppProjectsProjectFirewallDdosRoute
@@ -761,14 +874,16 @@ export interface FileRoutesById {
   '/_app/projects/$project/observability/functions': typeof AppProjectsProjectObservabilityFunctionsRoute
   '/_app/projects/$project/observability/middleware': typeof AppProjectsProjectObservabilityMiddlewareRoute
   '/_app/projects/$project/observability/requests': typeof AppProjectsProjectObservabilityRequestsRoute
-  '/_app/projects/$project/routing/redirects': typeof AppProjectsProjectRoutingRedirectsRoute
-  '/_app/projects/$project/routing/rules': typeof AppProjectsProjectRoutingRulesRoute
   '/_app/projects/$project/schedules/$schedule': typeof AppProjectsProjectSchedulesScheduleRoute
+  '/_app/projects/$project/workflows/$run': typeof AppProjectsProjectWorkflowsRunRoute
+  '/_app/projects/$project/cdn/': typeof AppProjectsProjectCdnIndexRoute
   '/_app/projects/$project/deployments/': typeof AppProjectsProjectDeploymentsIndexRoute
   '/_app/projects/$project/firewall/': typeof AppProjectsProjectFirewallIndexRoute
   '/_app/projects/$project/observability/': typeof AppProjectsProjectObservabilityIndexRoute
-  '/_app/projects/$project/routing/': typeof AppProjectsProjectRoutingIndexRoute
   '/_app/projects/$project/schedules/': typeof AppProjectsProjectSchedulesIndexRoute
+  '/_app/projects/$project/workflows/': typeof AppProjectsProjectWorkflowsIndexRoute
+  '/_app/projects/$project/workflows/queues/$topic': typeof AppProjectsProjectWorkflowsQueuesTopicRoute
+  '/_app/projects/$project/workflows/queues/': typeof AppProjectsProjectWorkflowsQueuesIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -809,6 +924,7 @@ export interface FileRouteTypes {
     | '/settings/email'
     | '/settings/git'
     | '/settings/hosting'
+    | '/settings/integrations'
     | '/settings/members'
     | '/settings/spend'
     | '/settings/updates'
@@ -819,9 +935,11 @@ export interface FileRouteTypes {
     | '/account/'
     | '/observability/'
     | '/settings/'
+    | '/storage/'
     | '/account/notifications/verify'
     | '/projects/$project/analytics'
     | '/projects/$project/cache'
+    | '/projects/$project/cdn'
     | '/projects/$project/domains'
     | '/projects/$project/environment-variables'
     | '/projects/$project/firewall'
@@ -830,11 +948,18 @@ export interface FileRouteTypes {
     | '/projects/$project/redirects'
     | '/projects/$project/routing'
     | '/projects/$project/settings'
+    | '/storage/databases/$db'
+    | '/storage/edge-config/$store'
+    | '/storage/files/$store'
     | '/api/builds/$id/log'
     | '/api/deploy-hooks/$project/$secret'
     | '/api/preview/$project/$id'
     | '/account/notifications/'
     | '/projects/$project/'
+    | '/projects/$project/cdn/caches'
+    | '/projects/$project/cdn/redirects'
+    | '/projects/$project/cdn/routing-order'
+    | '/projects/$project/cdn/rules'
     | '/projects/$project/deployments/$id'
     | '/projects/$project/firewall/blocked'
     | '/projects/$project/firewall/ddos'
@@ -845,14 +970,16 @@ export interface FileRouteTypes {
     | '/projects/$project/observability/functions'
     | '/projects/$project/observability/middleware'
     | '/projects/$project/observability/requests'
-    | '/projects/$project/routing/redirects'
-    | '/projects/$project/routing/rules'
     | '/projects/$project/schedules/$schedule'
+    | '/projects/$project/workflows/$run'
+    | '/projects/$project/cdn/'
     | '/projects/$project/deployments/'
     | '/projects/$project/firewall/'
     | '/projects/$project/observability/'
-    | '/projects/$project/routing/'
     | '/projects/$project/schedules/'
+    | '/projects/$project/workflows/'
+    | '/projects/$project/workflows/queues/$topic'
+    | '/projects/$project/workflows/queues/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/install'
@@ -887,6 +1014,7 @@ export interface FileRouteTypes {
     | '/settings/email'
     | '/settings/git'
     | '/settings/hosting'
+    | '/settings/integrations'
     | '/settings/members'
     | '/settings/spend'
     | '/settings/updates'
@@ -897,6 +1025,7 @@ export interface FileRouteTypes {
     | '/account'
     | '/observability'
     | '/settings'
+    | '/storage'
     | '/account/notifications/verify'
     | '/projects/$project/analytics'
     | '/projects/$project/cache'
@@ -904,12 +1033,20 @@ export interface FileRouteTypes {
     | '/projects/$project/environment-variables'
     | '/projects/$project/logs'
     | '/projects/$project/redirects'
+    | '/projects/$project/routing'
     | '/projects/$project/settings'
+    | '/storage/databases/$db'
+    | '/storage/edge-config/$store'
+    | '/storage/files/$store'
     | '/api/builds/$id/log'
     | '/api/deploy-hooks/$project/$secret'
     | '/api/preview/$project/$id'
     | '/account/notifications'
     | '/projects/$project'
+    | '/projects/$project/cdn/caches'
+    | '/projects/$project/cdn/redirects'
+    | '/projects/$project/cdn/routing-order'
+    | '/projects/$project/cdn/rules'
     | '/projects/$project/deployments/$id'
     | '/projects/$project/firewall/blocked'
     | '/projects/$project/firewall/ddos'
@@ -920,14 +1057,16 @@ export interface FileRouteTypes {
     | '/projects/$project/observability/functions'
     | '/projects/$project/observability/middleware'
     | '/projects/$project/observability/requests'
-    | '/projects/$project/routing/redirects'
-    | '/projects/$project/routing/rules'
     | '/projects/$project/schedules/$schedule'
+    | '/projects/$project/workflows/$run'
+    | '/projects/$project/cdn'
     | '/projects/$project/deployments'
     | '/projects/$project/firewall'
     | '/projects/$project/observability'
-    | '/projects/$project/routing'
     | '/projects/$project/schedules'
+    | '/projects/$project/workflows'
+    | '/projects/$project/workflows/queues/$topic'
+    | '/projects/$project/workflows/queues'
   id:
     | '__root__'
     | '/_app'
@@ -967,6 +1106,7 @@ export interface FileRouteTypes {
     | '/_app/settings/email'
     | '/_app/settings/git'
     | '/_app/settings/hosting'
+    | '/_app/settings/integrations'
     | '/_app/settings/members'
     | '/_app/settings/spend'
     | '/_app/settings/updates'
@@ -977,9 +1117,11 @@ export interface FileRouteTypes {
     | '/_app/account/'
     | '/_app/observability/'
     | '/_app/settings/'
+    | '/_app/storage/'
     | '/_app/account/notifications/verify'
     | '/_app/projects/$project/analytics'
     | '/_app/projects/$project/cache'
+    | '/_app/projects/$project/cdn'
     | '/_app/projects/$project/domains'
     | '/_app/projects/$project/environment-variables'
     | '/_app/projects/$project/firewall'
@@ -988,11 +1130,18 @@ export interface FileRouteTypes {
     | '/_app/projects/$project/redirects'
     | '/_app/projects/$project/routing'
     | '/_app/projects/$project/settings'
+    | '/_app/storage/databases/$db'
+    | '/_app/storage/edge-config/$store'
+    | '/_app/storage/files/$store'
     | '/api/builds/$id/log'
     | '/api/deploy-hooks/$project/$secret'
     | '/api/preview/$project/$id'
     | '/_app/account/notifications/'
     | '/_app/projects/$project/'
+    | '/_app/projects/$project/cdn/caches'
+    | '/_app/projects/$project/cdn/redirects'
+    | '/_app/projects/$project/cdn/routing-order'
+    | '/_app/projects/$project/cdn/rules'
     | '/_app/projects/$project/deployments/$id'
     | '/_app/projects/$project/firewall/blocked'
     | '/_app/projects/$project/firewall/ddos'
@@ -1003,14 +1152,16 @@ export interface FileRouteTypes {
     | '/_app/projects/$project/observability/functions'
     | '/_app/projects/$project/observability/middleware'
     | '/_app/projects/$project/observability/requests'
-    | '/_app/projects/$project/routing/redirects'
-    | '/_app/projects/$project/routing/rules'
     | '/_app/projects/$project/schedules/$schedule'
+    | '/_app/projects/$project/workflows/$run'
+    | '/_app/projects/$project/cdn/'
     | '/_app/projects/$project/deployments/'
     | '/_app/projects/$project/firewall/'
     | '/_app/projects/$project/observability/'
-    | '/_app/projects/$project/routing/'
     | '/_app/projects/$project/schedules/'
+    | '/_app/projects/$project/workflows/'
+    | '/_app/projects/$project/workflows/queues/$topic'
+    | '/_app/projects/$project/workflows/queues/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -1319,6 +1470,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppSettingsHostingRouteImport
       parentRoute: typeof AppSettingsRoute
     }
+    '/_app/settings/integrations': {
+      id: '/_app/settings/integrations'
+      path: '/integrations'
+      fullPath: '/settings/integrations'
+      preLoaderRoute: typeof AppSettingsIntegrationsRouteImport
+      parentRoute: typeof AppSettingsRoute
+    }
     '/_app/settings/members': {
       id: '/_app/settings/members'
       path: '/members'
@@ -1346,6 +1504,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/settings/webhooks'
       preLoaderRoute: typeof AppSettingsWebhooksRouteImport
       parentRoute: typeof AppSettingsRoute
+    }
+    '/_app/storage/': {
+      id: '/_app/storage/'
+      path: '/storage'
+      fullPath: '/storage/'
+      preLoaderRoute: typeof AppStorageIndexRouteImport
+      parentRoute: typeof AppRoute
     }
     '/api/github/webhook': {
       id: '/api/github/webhook'
@@ -1401,6 +1566,13 @@ declare module '@tanstack/react-router' {
       path: '/cache'
       fullPath: '/projects/$project/cache'
       preLoaderRoute: typeof AppProjectsProjectCacheRouteImport
+      parentRoute: typeof AppProjectsProjectRoute
+    }
+    '/_app/projects/$project/cdn': {
+      id: '/_app/projects/$project/cdn'
+      path: '/cdn'
+      fullPath: '/projects/$project/cdn'
+      preLoaderRoute: typeof AppProjectsProjectCdnRouteImport
       parentRoute: typeof AppProjectsProjectRoute
     }
     '/_app/projects/$project/domains': {
@@ -1459,6 +1631,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppProjectsProjectSettingsRouteImport
       parentRoute: typeof AppProjectsProjectRoute
     }
+    '/_app/storage/databases/$db': {
+      id: '/_app/storage/databases/$db'
+      path: '/storage/databases/$db'
+      fullPath: '/storage/databases/$db'
+      preLoaderRoute: typeof AppStorageDatabasesDbRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/storage/edge-config/$store': {
+      id: '/_app/storage/edge-config/$store'
+      path: '/storage/edge-config/$store'
+      fullPath: '/storage/edge-config/$store'
+      preLoaderRoute: typeof AppStorageEdgeConfigStoreRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/storage/files/$store': {
+      id: '/_app/storage/files/$store'
+      path: '/storage/files/$store'
+      fullPath: '/storage/files/$store'
+      preLoaderRoute: typeof AppStorageFilesStoreRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/api/builds/$id/log': {
       id: '/api/builds/$id/log'
       path: '/api/builds/$id/log'
@@ -1479,6 +1672,41 @@ declare module '@tanstack/react-router' {
       fullPath: '/api/preview/$project/$id'
       preLoaderRoute: typeof ApiPreviewProjectIdRouteImport
       parentRoute: typeof rootRouteImport
+    }
+    '/_app/projects/$project/cdn/': {
+      id: '/_app/projects/$project/cdn/'
+      path: '/'
+      fullPath: '/projects/$project/cdn/'
+      preLoaderRoute: typeof AppProjectsProjectCdnIndexRouteImport
+      parentRoute: typeof AppProjectsProjectCdnRoute
+    }
+    '/_app/projects/$project/cdn/caches': {
+      id: '/_app/projects/$project/cdn/caches'
+      path: '/caches'
+      fullPath: '/projects/$project/cdn/caches'
+      preLoaderRoute: typeof AppProjectsProjectCdnCachesRouteImport
+      parentRoute: typeof AppProjectsProjectCdnRoute
+    }
+    '/_app/projects/$project/cdn/redirects': {
+      id: '/_app/projects/$project/cdn/redirects'
+      path: '/redirects'
+      fullPath: '/projects/$project/cdn/redirects'
+      preLoaderRoute: typeof AppProjectsProjectCdnRedirectsRouteImport
+      parentRoute: typeof AppProjectsProjectCdnRoute
+    }
+    '/_app/projects/$project/cdn/routing-order': {
+      id: '/_app/projects/$project/cdn/routing-order'
+      path: '/routing-order'
+      fullPath: '/projects/$project/cdn/routing-order'
+      preLoaderRoute: typeof AppProjectsProjectCdnRoutingOrderRouteImport
+      parentRoute: typeof AppProjectsProjectCdnRoute
+    }
+    '/_app/projects/$project/cdn/rules': {
+      id: '/_app/projects/$project/cdn/rules'
+      path: '/rules'
+      fullPath: '/projects/$project/cdn/rules'
+      preLoaderRoute: typeof AppProjectsProjectCdnRulesRouteImport
+      parentRoute: typeof AppProjectsProjectCdnRoute
     }
     '/_app/projects/$project/deployments/': {
       id: '/_app/projects/$project/deployments/'
@@ -1571,27 +1799,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppProjectsProjectObservabilityRequestsRouteImport
       parentRoute: typeof AppProjectsProjectObservabilityRoute
     }
-    '/_app/projects/$project/routing/': {
-      id: '/_app/projects/$project/routing/'
-      path: '/'
-      fullPath: '/projects/$project/routing/'
-      preLoaderRoute: typeof AppProjectsProjectRoutingIndexRouteImport
-      parentRoute: typeof AppProjectsProjectRoutingRoute
-    }
-    '/_app/projects/$project/routing/redirects': {
-      id: '/_app/projects/$project/routing/redirects'
-      path: '/redirects'
-      fullPath: '/projects/$project/routing/redirects'
-      preLoaderRoute: typeof AppProjectsProjectRoutingRedirectsRouteImport
-      parentRoute: typeof AppProjectsProjectRoutingRoute
-    }
-    '/_app/projects/$project/routing/rules': {
-      id: '/_app/projects/$project/routing/rules'
-      path: '/rules'
-      fullPath: '/projects/$project/routing/rules'
-      preLoaderRoute: typeof AppProjectsProjectRoutingRulesRouteImport
-      parentRoute: typeof AppProjectsProjectRoutingRoute
-    }
     '/_app/projects/$project/schedules/': {
       id: '/_app/projects/$project/schedules/'
       path: '/schedules'
@@ -1604,6 +1811,34 @@ declare module '@tanstack/react-router' {
       path: '/schedules/$schedule'
       fullPath: '/projects/$project/schedules/$schedule'
       preLoaderRoute: typeof AppProjectsProjectSchedulesScheduleRouteImport
+      parentRoute: typeof AppProjectsProjectRoute
+    }
+    '/_app/projects/$project/workflows/': {
+      id: '/_app/projects/$project/workflows/'
+      path: '/workflows'
+      fullPath: '/projects/$project/workflows/'
+      preLoaderRoute: typeof AppProjectsProjectWorkflowsIndexRouteImport
+      parentRoute: typeof AppProjectsProjectRoute
+    }
+    '/_app/projects/$project/workflows/$run': {
+      id: '/_app/projects/$project/workflows/$run'
+      path: '/workflows/$run'
+      fullPath: '/projects/$project/workflows/$run'
+      preLoaderRoute: typeof AppProjectsProjectWorkflowsRunRouteImport
+      parentRoute: typeof AppProjectsProjectRoute
+    }
+    '/_app/projects/$project/workflows/queues/': {
+      id: '/_app/projects/$project/workflows/queues/'
+      path: '/workflows/queues'
+      fullPath: '/projects/$project/workflows/queues/'
+      preLoaderRoute: typeof AppProjectsProjectWorkflowsQueuesIndexRouteImport
+      parentRoute: typeof AppProjectsProjectRoute
+    }
+    '/_app/projects/$project/workflows/queues/$topic': {
+      id: '/_app/projects/$project/workflows/queues/$topic'
+      path: '/workflows/queues/$topic'
+      fullPath: '/projects/$project/workflows/queues/$topic'
+      preLoaderRoute: typeof AppProjectsProjectWorkflowsQueuesTopicRouteImport
       parentRoute: typeof AppProjectsProjectRoute
     }
   }
@@ -1653,6 +1888,7 @@ interface AppSettingsRouteChildren {
   AppSettingsEmailRoute: typeof AppSettingsEmailRoute
   AppSettingsGitRoute: typeof AppSettingsGitRoute
   AppSettingsHostingRoute: typeof AppSettingsHostingRoute
+  AppSettingsIntegrationsRoute: typeof AppSettingsIntegrationsRoute
   AppSettingsMembersRoute: typeof AppSettingsMembersRoute
   AppSettingsSpendRoute: typeof AppSettingsSpendRoute
   AppSettingsUpdatesRoute: typeof AppSettingsUpdatesRoute
@@ -1665,6 +1901,7 @@ const AppSettingsRouteChildren: AppSettingsRouteChildren = {
   AppSettingsEmailRoute: AppSettingsEmailRoute,
   AppSettingsGitRoute: AppSettingsGitRoute,
   AppSettingsHostingRoute: AppSettingsHostingRoute,
+  AppSettingsIntegrationsRoute: AppSettingsIntegrationsRoute,
   AppSettingsMembersRoute: AppSettingsMembersRoute,
   AppSettingsSpendRoute: AppSettingsSpendRoute,
   AppSettingsUpdatesRoute: AppSettingsUpdatesRoute,
@@ -1675,6 +1912,28 @@ const AppSettingsRouteChildren: AppSettingsRouteChildren = {
 const AppSettingsRouteWithChildren = AppSettingsRoute._addFileChildren(
   AppSettingsRouteChildren,
 )
+
+interface AppProjectsProjectCdnRouteChildren {
+  AppProjectsProjectCdnCachesRoute: typeof AppProjectsProjectCdnCachesRoute
+  AppProjectsProjectCdnRedirectsRoute: typeof AppProjectsProjectCdnRedirectsRoute
+  AppProjectsProjectCdnRoutingOrderRoute: typeof AppProjectsProjectCdnRoutingOrderRoute
+  AppProjectsProjectCdnRulesRoute: typeof AppProjectsProjectCdnRulesRoute
+  AppProjectsProjectCdnIndexRoute: typeof AppProjectsProjectCdnIndexRoute
+}
+
+const AppProjectsProjectCdnRouteChildren: AppProjectsProjectCdnRouteChildren = {
+  AppProjectsProjectCdnCachesRoute: AppProjectsProjectCdnCachesRoute,
+  AppProjectsProjectCdnRedirectsRoute: AppProjectsProjectCdnRedirectsRoute,
+  AppProjectsProjectCdnRoutingOrderRoute:
+    AppProjectsProjectCdnRoutingOrderRoute,
+  AppProjectsProjectCdnRulesRoute: AppProjectsProjectCdnRulesRoute,
+  AppProjectsProjectCdnIndexRoute: AppProjectsProjectCdnIndexRoute,
+}
+
+const AppProjectsProjectCdnRouteWithChildren =
+  AppProjectsProjectCdnRoute._addFileChildren(
+    AppProjectsProjectCdnRouteChildren,
+  )
 
 interface AppProjectsProjectFirewallRouteChildren {
   AppProjectsProjectFirewallBlockedRoute: typeof AppProjectsProjectFirewallBlockedRoute
@@ -1731,46 +1990,33 @@ const AppProjectsProjectObservabilityRouteWithChildren =
     AppProjectsProjectObservabilityRouteChildren,
   )
 
-interface AppProjectsProjectRoutingRouteChildren {
-  AppProjectsProjectRoutingRedirectsRoute: typeof AppProjectsProjectRoutingRedirectsRoute
-  AppProjectsProjectRoutingRulesRoute: typeof AppProjectsProjectRoutingRulesRoute
-  AppProjectsProjectRoutingIndexRoute: typeof AppProjectsProjectRoutingIndexRoute
-}
-
-const AppProjectsProjectRoutingRouteChildren: AppProjectsProjectRoutingRouteChildren =
-  {
-    AppProjectsProjectRoutingRedirectsRoute:
-      AppProjectsProjectRoutingRedirectsRoute,
-    AppProjectsProjectRoutingRulesRoute: AppProjectsProjectRoutingRulesRoute,
-    AppProjectsProjectRoutingIndexRoute: AppProjectsProjectRoutingIndexRoute,
-  }
-
-const AppProjectsProjectRoutingRouteWithChildren =
-  AppProjectsProjectRoutingRoute._addFileChildren(
-    AppProjectsProjectRoutingRouteChildren,
-  )
-
 interface AppProjectsProjectRouteChildren {
   AppProjectsProjectAnalyticsRoute: typeof AppProjectsProjectAnalyticsRoute
   AppProjectsProjectCacheRoute: typeof AppProjectsProjectCacheRoute
+  AppProjectsProjectCdnRoute: typeof AppProjectsProjectCdnRouteWithChildren
   AppProjectsProjectDomainsRoute: typeof AppProjectsProjectDomainsRoute
   AppProjectsProjectEnvironmentVariablesRoute: typeof AppProjectsProjectEnvironmentVariablesRoute
   AppProjectsProjectFirewallRoute: typeof AppProjectsProjectFirewallRouteWithChildren
   AppProjectsProjectLogsRoute: typeof AppProjectsProjectLogsRoute
   AppProjectsProjectObservabilityRoute: typeof AppProjectsProjectObservabilityRouteWithChildren
   AppProjectsProjectRedirectsRoute: typeof AppProjectsProjectRedirectsRoute
-  AppProjectsProjectRoutingRoute: typeof AppProjectsProjectRoutingRouteWithChildren
+  AppProjectsProjectRoutingRoute: typeof AppProjectsProjectRoutingRoute
   AppProjectsProjectSettingsRoute: typeof AppProjectsProjectSettingsRoute
   AppProjectsProjectIndexRoute: typeof AppProjectsProjectIndexRoute
   AppProjectsProjectDeploymentsIdRoute: typeof AppProjectsProjectDeploymentsIdRoute
   AppProjectsProjectSchedulesScheduleRoute: typeof AppProjectsProjectSchedulesScheduleRoute
+  AppProjectsProjectWorkflowsRunRoute: typeof AppProjectsProjectWorkflowsRunRoute
   AppProjectsProjectDeploymentsIndexRoute: typeof AppProjectsProjectDeploymentsIndexRoute
   AppProjectsProjectSchedulesIndexRoute: typeof AppProjectsProjectSchedulesIndexRoute
+  AppProjectsProjectWorkflowsIndexRoute: typeof AppProjectsProjectWorkflowsIndexRoute
+  AppProjectsProjectWorkflowsQueuesTopicRoute: typeof AppProjectsProjectWorkflowsQueuesTopicRoute
+  AppProjectsProjectWorkflowsQueuesIndexRoute: typeof AppProjectsProjectWorkflowsQueuesIndexRoute
 }
 
 const AppProjectsProjectRouteChildren: AppProjectsProjectRouteChildren = {
   AppProjectsProjectAnalyticsRoute: AppProjectsProjectAnalyticsRoute,
   AppProjectsProjectCacheRoute: AppProjectsProjectCacheRoute,
+  AppProjectsProjectCdnRoute: AppProjectsProjectCdnRouteWithChildren,
   AppProjectsProjectDomainsRoute: AppProjectsProjectDomainsRoute,
   AppProjectsProjectEnvironmentVariablesRoute:
     AppProjectsProjectEnvironmentVariablesRoute,
@@ -1779,15 +2025,21 @@ const AppProjectsProjectRouteChildren: AppProjectsProjectRouteChildren = {
   AppProjectsProjectObservabilityRoute:
     AppProjectsProjectObservabilityRouteWithChildren,
   AppProjectsProjectRedirectsRoute: AppProjectsProjectRedirectsRoute,
-  AppProjectsProjectRoutingRoute: AppProjectsProjectRoutingRouteWithChildren,
+  AppProjectsProjectRoutingRoute: AppProjectsProjectRoutingRoute,
   AppProjectsProjectSettingsRoute: AppProjectsProjectSettingsRoute,
   AppProjectsProjectIndexRoute: AppProjectsProjectIndexRoute,
   AppProjectsProjectDeploymentsIdRoute: AppProjectsProjectDeploymentsIdRoute,
   AppProjectsProjectSchedulesScheduleRoute:
     AppProjectsProjectSchedulesScheduleRoute,
+  AppProjectsProjectWorkflowsRunRoute: AppProjectsProjectWorkflowsRunRoute,
   AppProjectsProjectDeploymentsIndexRoute:
     AppProjectsProjectDeploymentsIndexRoute,
   AppProjectsProjectSchedulesIndexRoute: AppProjectsProjectSchedulesIndexRoute,
+  AppProjectsProjectWorkflowsIndexRoute: AppProjectsProjectWorkflowsIndexRoute,
+  AppProjectsProjectWorkflowsQueuesTopicRoute:
+    AppProjectsProjectWorkflowsQueuesTopicRoute,
+  AppProjectsProjectWorkflowsQueuesIndexRoute:
+    AppProjectsProjectWorkflowsQueuesIndexRoute,
 }
 
 const AppProjectsProjectRouteWithChildren =
@@ -1806,6 +2058,10 @@ interface AppRouteChildren {
   AppUsageRoute: typeof AppUsageRoute
   AppIndexRoute: typeof AppIndexRoute
   AppProjectsProjectRoute: typeof AppProjectsProjectRouteWithChildren
+  AppStorageIndexRoute: typeof AppStorageIndexRoute
+  AppStorageDatabasesDbRoute: typeof AppStorageDatabasesDbRoute
+  AppStorageEdgeConfigStoreRoute: typeof AppStorageEdgeConfigStoreRoute
+  AppStorageFilesStoreRoute: typeof AppStorageFilesStoreRoute
 }
 
 const AppRouteChildren: AppRouteChildren = {
@@ -1821,6 +2077,10 @@ const AppRouteChildren: AppRouteChildren = {
   AppUsageRoute: AppUsageRoute,
   AppIndexRoute: AppIndexRoute,
   AppProjectsProjectRoute: AppProjectsProjectRouteWithChildren,
+  AppStorageIndexRoute: AppStorageIndexRoute,
+  AppStorageDatabasesDbRoute: AppStorageDatabasesDbRoute,
+  AppStorageEdgeConfigStoreRoute: AppStorageEdgeConfigStoreRoute,
+  AppStorageFilesStoreRoute: AppStorageFilesStoreRoute,
 }
 
 const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)

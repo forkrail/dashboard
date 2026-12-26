@@ -16,6 +16,10 @@
 
 import type { ControlRequest, Target } from './control.ts'
 import { looksOnly } from '../lib/retention.ts'
+import { DB_LOOKS } from '../lib/databases.ts'
+import { EDGE_CONFIG_LOOKS } from '../lib/edge-config.ts'
+import { FILES_LOOKS } from '../lib/files.ts'
+import { DRAINS_LOOKS } from '../lib/drains.ts'
 
 /** What may be asked of a project's redirects and routing rules that only looks: anyone's. */
 export const LOOKING_OPS: readonly string[] = ['list', 'versions', 'export', 'test']
@@ -41,7 +45,13 @@ const FIREWALL_MEMBERS = "Your role is developer: it deploys previews. The firew
 const SCHEDULES_MEMBERS = "Your role is developer: it deploys previews. Schedules run on production, so they're a member's to run or change."
 const CACHE_MEMBERS = "Your role is developer: it deploys previews. Purging the cache is a member's."
 const RETENTION_MEMBERS = "Your role is developer: it deploys previews. How long deployments are kept is a member's to change."
+const DATABASES_MEMBERS = "Your role is developer: it deploys previews. Databases are production's too, so they're a member's to change."
+const EDGE_CONFIG_MEMBERS = "Your role is developer: it deploys previews. Edge Config is read by production too, so it's a member's to change."
+const FILES_MEMBERS = "Your role is developer: it deploys previews. Files stores are production's too, so they're a member's to change."
+const DRAINS_MEMBERS = "Your role is developer: it deploys previews. Drains send production's logs too, so they're a member's to change."
 export const SPEND_OWNERS = "What the install may spend, and pausing or resuming projects for it, is an owner's to change."
+
+const JOBS_MEMBERS = "Your role is developer: it deploys previews. Sending queue messages again and cancelling or rerunning workflow runs reach production's deployments too, so they're a member's."
 
 /** Upgrading forkrail, going back and checking for a newer release (the control function's words). */
 export const UPGRADE_OWNERS = "Upgrading forkrail, or going back, is an owner's to do."
@@ -96,6 +106,9 @@ export async function developerRefusal(request: ControlRequest, targetOf: (id: s
     case 'deploy_hooks':
       // Anyone may look; a hook deploys its branch, the production branch too, for whoever holds it.
       return DEPLOY_HOOK_LOOKING_OPS.includes(request.op) ? null : A_MEMBERS
+    case 'drains':
+      // Anyone may look; a drain receives production's requests and lines too.
+      return DRAINS_LOOKS.includes(request.op) ? null : DRAINS_MEMBERS
     case 'cache':
       // Anyone sees the latest purges; a purge reaches production's pages too.
       return request.op === 'list' ? null : CACHE_MEMBERS
@@ -105,9 +118,24 @@ export async function developerRefusal(request: ControlRequest, targetOf: (id: s
     case 'spend':
       // Anyone may look; budgets, pauses and resumes are an owner's (the control function checks too).
       return request.op === 'get' ? null : SPEND_OWNERS
+    case 'databases':
+      // Anyone may look at the databases; a connection string, a link or a change is a member's.
+      return DB_LOOKS.includes(request.op) ? null : DATABASES_MEMBERS
+    case 'edge_config':
+      // Anyone may look; a store is read by production too.
+      return EDGE_CONFIG_LOOKS.includes(request.op) ? null : EDGE_CONFIG_MEMBERS
+    case 'files':
+      // Anyone may look into a store; the rest is a member's.
+      return FILES_LOOKS.includes(request.op) ? null : FILES_MEMBERS
     case 'upgrade':
       // Which release of forkrail runs is an owner's (the control function checks too).
       return UPGRADE_OWNERS
+    case 'queues':
+      // Anyone may look at the messages given up on; sending them again delivers to production's consumers too.
+      return request.op === 'gave_up' ? null : JOBS_MEMBERS
+    case 'workflows':
+      // Cancelling a run or running it again acts on the deployment it ran on, production's too.
+      return JOBS_MEMBERS
     case 'retention':
       // Anyone may look and see a dry run; a deleted preview back is a developer's, as deleting one is.
       if (looksOnly(request)) return null

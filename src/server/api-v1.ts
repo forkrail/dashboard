@@ -40,9 +40,29 @@
  * --auto-assign-domains` and `--skew-protection` (and its max age, threshold and
  * allowed domains) go with the settings, which `skew` answers with.
  *
+ * `forkrail queues …` and `forkrail workflows …` send their op to `POST jobs`
+ * (crates/cli/src/jobs.rs `JobsOp`), answered as the Workflows page is
+ * (`jobs.ts`): anyone looks; sending messages given up on again, cancelling a
+ * run and running it again are a member's.
+ *
  * `forkrail spend …` sends its op to `POST spend` (crates/cli/src/spend.rs):
  * anyone looks; a budget, a project kept running at the install's budget, a
  * pause or a resume is an owner's. The answer is the settings after it.
+ *
+ * `forkrail db …` sends its op to `POST databases/op` (crates/cli/src/databases.rs):
+ * anyone looks; a database made, renamed, deleted, connected or disconnected,
+ * its connection string, or a provider account linked is a member's.
+ *
+ * `forkrail edge-config …` sends its op to `POST edge-config/op`; Vercel's own
+ * Edge Config REST API is answered under `edge-config` too (`edgeConfigRoute`).
+ * `forkrail files …` sends its op to `POST files/op` (crates/cli/src/files.rs).
+ * Anyone looks; a change, a token, a connection, an upload or a delete is a
+ * member's.
+ *
+ * `forkrail drains …` sends its op to `POST projects/<name>/drains`
+ * (crates/cli/src/drains.rs): anyone lists them, with each one's last day of
+ * deliveries, and follows a test; making, changing, testing or deleting one is
+ * a member's. A new drain's signing secret comes back this once.
  *
  * A renamed project keeps its id in every address; a terminal may name it
  * either way, in `projects/<name>/…` as in a request's `project`, and is
@@ -64,9 +84,14 @@
 
 import { allows, bearer, forgetToken, tooLittle, type Role, type TerminalAccount } from './auth.ts'
 import { checkDomainsOp, DOMAIN_LOOKS } from '../lib/domains.ts'
+import { DB_LOOKS, type DbOp, checkDbOp } from '../lib/databases.ts'
+import { EDGE_CONFIG_LOOKS, type EdgeConfigDetail, type EdgeConfigOp, type EdgeConfigStore, type Items, checkEdgeConfigOp } from '../lib/edge-config.ts'
+import { FILES_LOOKS, type FilesOp, checkFilesOp } from '../lib/files.ts'
+import { checkDrainsOp, DRAINS_LOOKS } from '../lib/drains.ts'
 import { branchProblem, projectNameProblem } from '../lib/git.ts'
 import { isPreset, PRESETS } from '../lib/presets.ts'
 import { checkSchedulesOp, SCHEDULE_LOOKS } from '../lib/schedules.ts'
+import { checkJobsOp, JOBS_LOOKS } from '../lib/jobs.ts'
 import { CACHE_LOOKS, KEEP_WARM, checkCacheOp, isKeepWarm } from '../lib/next.ts'
 import { checkSkewChange, type SkewChange } from '../lib/skew.ts'
 import { awsRegions, functionRegion, FUNCTION_REGIONS } from '../lib/regions.ts'
@@ -466,6 +491,9 @@ async function firewallOp(request: Request, who: Asker) {
     'system_bypass_remove',
     'pause',
     'resume',
+    'limits',
+    'default_rules',
+    'default_rule',
   ]
   if (typeof b.op !== 'string' || !ops.includes(b.op)) throw new Refusal(400, `op: one of ${ops.join(', ')}`)
   if (b.project !== undefined && b.project !== null) matching(b.project, PROJECT, 'project name')
@@ -496,6 +524,32 @@ async function deployHooksChange(project: string, request: Request, who: Asker) 
   const result = await ask<DeployHookCreated | Record<string, unknown>>({ ...op, action: 'deploy_hooks' }, who)
   if (op.op === 'create' && 'secret' in result && typeof result.secret === 'string') return answer(200, { ...result, url: deployHookUrl(origin(request), project, result.secret) })
   return answer(200, result)
+}
+
+/* ── drains ──────────────────────────────────────────────────── */
+
+/**
+ * `forkrail drains …`: one op on a project's drains (crates/cli/src/drains.rs). Anyone looks, the
+ * list with each drain's last day of deliveries; the rest is a member's (`ask` holds a developer
+ * back, and the control function checks again). A new drain's secret is in the answer, once.
+ */
+async function drainsChange(project: string, request: Request, who: Asker) {
+  let op
+  try {
+    op = checkDrainsOp({ ...(await body(request, 16 * 1024)), project })
+  } catch (e) {
+    if (e instanceof Refusal) throw e
+    throw new Refusal(400, (e as Error).message)
+  }
+  if (!DRAINS_LOOKS.includes(op.op) && !allows(who.account.role, 'member')) throw new Refusal(403, tooLittle(who.account.role, 'member'), 'role')
+  try {
+    if (op.op === 'list') return answer(200, await (await import('./drains.ts')).listDrains(project, who.account.login, 'cli', who.account.role))
+    return answer(200, await ask({ ...op, action: 'drains' }, who))
+  } catch (e) {
+    const message = (e as Error).message
+    if (/^there's no project/.test(message)) throw new Refusal(404, message, 'not_found')
+    throw e instanceof Refusal ? e : new Refusal(422, message)
+  }
 }
 
 /* ── env vars and project settings ───────────────────────────── */
@@ -685,6 +739,53 @@ async function spend(request: Request, who: Asker) {
   return answer(200, await ask({ ...op, action: 'spend' }, who))
 }
 
+/**
+ * `forkrail db …`: one op on the databases and linked provider accounts. Looking
+ * is anyone's; the rest a member's (the control function checks again). A
+ * renamed project may be named either way.
+ */
+async function databases(request: Request, who: Asker) {
+  let op: DbOp
+  try {
+    op = checkDbOp(await withProjectId(await body(request, 16 * 1024)))
+  } catch (e) {
+    if (e instanceof Refusal) throw e
+    throw new Refusal(400, (e as Error).message)
+  }
+  if (!DB_LOOKS.includes(op.op) && !allows(who.account.role, 'member')) throw new Refusal(403, tooLittle(who.account.role, 'member'), 'role')
+  try {
+    return answer(200, await ask({ ...op, action: 'databases' }, who))
+  } catch (e) {
+    if (e instanceof Refusal && e.status === 422 && /^there's no database/.test(e.message)) throw new Refusal(404, e.message, 'not_found')
+    throw e
+  }
+}
+
+/**
+ * `forkrail queues …` and `forkrail workflows …`: one op on a project's queue
+ * topics or workflow runs. Anyone looks; the rest reach production's
+ * deployments too, so they're a member's (the control function checks again).
+ */
+async function jobs(request: Request, who: Asker) {
+  let op
+  try {
+    op = checkJobsOp(await withProjectId(await body(request)))
+  } catch (e) {
+    if (e instanceof Refusal) throw e
+    throw new Refusal(400, (e as Error).message)
+  }
+  if (!JOBS_LOOKS.includes(op.op) && !allows(who.account.role, 'member')) throw new Refusal(403, tooLittle(who.account.role, 'member'), 'role')
+  let result
+  try {
+    result = await (await import('./jobs.ts')).answer(op, who.account.login, who.account.role, 'cli')
+  } catch (e) {
+    const message = (e as Error).message
+    if (message === 'Not found') throw new Refusal(404, `${op.project} has no such ${op.op === 'topic' || op.op === 'topics' || op.op === 'resend' ? 'topic' : 'run'}, or no such project`)
+    throw new Refusal(422, message)
+  }
+  return answer(200, result)
+}
+
 /** `forkrail curl`: a team member's token for one host, for an hour (protection.ts). */
 async function protectionToken(request: Request, who: Asker) {
   const host = matching((await body(request)).host, /^[A-Za-z0-9.-]{1,253}(:\d+)?$/, 'host')
@@ -723,6 +824,143 @@ async function rename(project: string, request: Request, who: Asker) {
   const problem = name === project ? null : projectNameProblem(name, [])
   if (problem) throw new Refusal(400, `name: ${problem}`)
   return answer(200, await ask<Renamed>({ action: 'project_rename', project, name }, who))
+}
+
+/* ── Edge Config, in Vercel's shapes ─────────────────────────── */
+
+/*
+ * Vercel's Edge Config REST API (https://vercel.com/docs/edge-config/vercel-api),
+ * on this dashboard's /api/v1 with a forkrail token: a script written for
+ * api.vercel.com/v1/edge-config works here with the address and the token
+ * changed. `slug` is a store's name. Anyone reads; a change, a token or a
+ * connection is a member's (the control function checks again). Apps read a
+ * store from their functions (EDGE_CONFIG), never through here.
+ */
+
+const EC_ID = /^ecfg_[a-z0-9]{1,40}$/
+const EC_KEY = /^[A-Za-z0-9_-]{1,256}$/
+/** A store's whole set of items, as a PATCH or a create can send them. */
+const MAX_EC_BODY = 2 * 1024 * 1024
+
+async function edgeConfigAsk<T>(op: EdgeConfigOp, who: Asker): Promise<T> {
+  let checked: EdgeConfigOp
+  try {
+    checked = checkEdgeConfigOp(await withProjectId(op as unknown as Record<string, unknown>))
+  } catch (e) {
+    if (e instanceof Refusal) throw e
+    throw new Refusal(400, (e as Error).message)
+  }
+  if (!EDGE_CONFIG_LOOKS.includes(checked.op) && !allows(who.account.role, 'member')) throw new Refusal(403, tooLittle(who.account.role, 'member'), 'role')
+  try {
+    return await ask<T>({ action: 'edge_config', ...checked }, who)
+  } catch (e) {
+    // The control function's "no such store" is a 404, as Vercel's.
+    if (e instanceof Refusal && e.status === 422 && /^there's no Edge Config/.test(e.message)) throw new Refusal(404, e.message, 'not_found')
+    throw e
+  }
+}
+
+/** `forkrail files …`: one op on the install's Files stores (lib/files.ts), as `edgeConfigAsk`. */
+async function filesAsk<T>(op: FilesOp, who: Asker): Promise<T> {
+  let checked: FilesOp
+  try {
+    checked = checkFilesOp(await withProjectId(op as unknown as Record<string, unknown>))
+  } catch (e) {
+    if (e instanceof Refusal) throw e
+    throw new Refusal(400, (e as Error).message)
+  }
+  if (!FILES_LOOKS.includes(checked.op) && !allows(who.account.role, 'member')) throw new Refusal(403, tooLittle(who.account.role, 'member'), 'role')
+  try {
+    return await ask<T>({ action: 'files', ...checked }, who)
+  } catch (e) {
+    if (e instanceof Refusal && e.status === 422 && /^there's no Files store/.test(e.message)) throw new Refusal(404, e.message, 'not_found')
+    throw e
+  }
+}
+
+/** A Files op: at most 1,000 file URLs to delete. */
+const MAX_FILES_BODY = 1024 * 1024
+
+/** A store as Vercel's API answers it. */
+const ecView = (s: EdgeConfigStore) => ({ id: s.id, slug: s.slug, digest: s.digest, sizeInBytes: s.sizeInBytes, itemCount: s.itemCount, createdAt: Date.parse(s.createdAt), updatedAt: Date.parse(s.updatedAt) })
+
+async function edgeConfigRoute(request: Request, parts: string[]): Promise<Response | null> {
+  const method = request.method
+  if (parts[0] !== 'edge-config') return null
+  // `forkrail edge-config …`: one op, as the control function reads it.
+  if (parts[1] === 'op' && parts.length === 2 && method === 'POST') {
+    const who = await asker(request, 'viewer')
+    return answer(200, await edgeConfigAsk((await body(request, MAX_EC_BODY)) as EdgeConfigOp, who))
+  }
+  const id = parts[1] === undefined ? undefined : matching(parts[1], EC_ID, 'Edge Config id')
+  const rest = parts.slice(2)
+  const looks = method === 'GET'
+  const who = await asker(request, looks ? 'viewer' : 'member')
+  if (id === undefined) {
+    if (method === 'GET') return answer(200, (await edgeConfigAsk<{ stores: EdgeConfigStore[] }>({ op: 'list' }, who)).stores.map(ecView))
+    if (method === 'POST') {
+      const b = await body(request, MAX_EC_BODY)
+      const made = await edgeConfigAsk<EdgeConfigStore>({ op: 'create', name: String(b.slug ?? b.name ?? ''), ...(b.items ? { items: b.items as Items } : {}) }, who)
+      return answer(201, ecView(made))
+    }
+  } else if (rest.length === 0) {
+    if (method === 'GET') return answer(200, ecView(await edgeConfigAsk<EdgeConfigDetail>({ op: 'get', id }, who)))
+    if (method === 'PUT' || method === 'PATCH') {
+      const b = await body(request)
+      return answer(200, ecView(await edgeConfigAsk<EdgeConfigStore>({ op: 'rename', id, name: String(b.slug ?? b.name ?? '') }, who)))
+    }
+    if (method === 'DELETE') {
+      await edgeConfigAsk({ op: 'delete', id }, who)
+      return new Response(null, { status: 204 })
+    }
+  } else if (rest[0] === 'items' && rest.length === 1) {
+    if (method === 'GET') {
+      const store = await edgeConfigAsk<EdgeConfigDetail>({ op: 'get', id }, who)
+      return answer(200, Object.entries(store.items).map(([key, value]) => ({ key, value, edgeConfigId: id, ...(store.descriptions[key] ? { description: store.descriptions[key] } : {}) })))
+    }
+    if (method === 'PATCH') {
+      const b = await body(request, MAX_EC_BODY)
+      return answer(200, await edgeConfigAsk({ op: 'patch', id, items: b.items as never }, who))
+    }
+    if (method === 'PUT') {
+      const b = await body(request, MAX_EC_BODY)
+      await edgeConfigAsk({ op: 'replace', id, items: b.items as Items }, who)
+      return answer(200, { status: 'ok' })
+    }
+  } else if (rest[0] === 'item' && rest.length === 2 && method === 'GET') {
+    const key = matching(rest[1], EC_KEY, 'key')
+    const store = await edgeConfigAsk<EdgeConfigDetail>({ op: 'get', id }, who)
+    if (!(key in store.items)) throw new Refusal(404, `${id} has no item ${key}`, 'not_found')
+    return answer(200, { key, value: store.items[key], edgeConfigId: id, ...(store.descriptions[key] ? { description: store.descriptions[key] } : {}) })
+  } else if (rest[0] === 'tokens' && rest.length === 1) {
+    if (method === 'GET') {
+      const store = await edgeConfigAsk<EdgeConfigDetail>({ op: 'get', id }, who)
+      return answer(200, store.tokens.map((t) => ({ id: t.id, label: t.label, partialToken: `${'*'.repeat(8)}${t.ends}`, edgeConfigId: id, createdAt: Date.parse(t.createdAt) })))
+    }
+    if (method === 'DELETE') {
+      const b = await body(request)
+      const ids = Array.isArray(b.tokens) ? b.tokens : []
+      if (!ids.length || ids.length > 100) throw new Refusal(400, 'tokens: the ids of the tokens to delete')
+      for (const token of ids) await edgeConfigAsk({ op: 'token_delete', id, token: String(token) }, who)
+      return new Response(null, { status: 204 })
+    }
+  } else if (rest[0] === 'token' && rest.length === 1 && method === 'POST') {
+    const b = await body(request)
+    const made = await edgeConfigAsk<{ id: string; token: string; label: string; connectionString: string }>({ op: 'token_create', id, ...(typeof b.label === 'string' ? { label: b.label } : {}) }, who)
+    return answer(201, made)
+  } else if (rest[0] === 'backups' && rest.length === 1 && method === 'GET') {
+    return answer(200, await edgeConfigAsk({ op: 'versions', id }, who))
+  } else if (rest[0] === 'backups' && rest.length === 2) {
+    const digest = matching(rest[1], /^[0-9a-f]{1,64}$/, 'version')
+    if (method === 'GET') return answer(200, await edgeConfigAsk({ op: 'version', id, digest }, who))
+    if (method === 'POST') return answer(200, await edgeConfigAsk({ op: 'restore', id, digest }, who))
+  } else if ((rest[0] === 'connect' || rest[0] === 'disconnect') && rest.length === 1 && method === 'POST') {
+    const b = await body(request)
+    const project = await projectId(b.project)
+    const op: EdgeConfigOp = rest[0] === 'connect' ? { op: 'connect', id, project, ...(typeof b.env === 'string' && b.env ? { env: b.env } : {}) } : { op: 'disconnect', id, project }
+    return answer(200, await edgeConfigAsk(op, who))
+  }
+  throw new Refusal(404, `the API has no ${method} /edge-config${id ? `/${id}` : ''}${rest.length ? `/${rest.join('/')}` : ''}`)
 }
 
 /* ── the routes ──────────────────────────────────────────────── */
@@ -787,6 +1025,11 @@ async function route(request: Request, path: string): Promise<Response> {
     const who = await asker(request, 'developer')
     return deployHooksChange(await projectId(parts[1]), request, who)
   }
+  // Anyone may look; a change is a member's (`drainsChange`), and the control function checks again.
+  if (is('POST', 'projects', null, 'drains')) {
+    const who = await asker(request, 'viewer')
+    return drainsChange(await projectId(parts[1]), request, who)
+  }
   if (is('POST', 'projects', null, 'rename')) {
     const who = await asker(request, 'developer')
     return rename(await projectId(parts[1]), request, who)
@@ -815,6 +1058,11 @@ async function route(request: Request, path: string): Promise<Response> {
   if (is('POST', 'cache')) return cache(request, await asker(request, 'viewer'))
   if (is('POST', 'retention')) return retention(request, await asker(request, 'viewer'))
   if (is('POST', 'spend')) return spend(request, await asker(request, 'viewer'))
+  if (is('POST', 'databases', 'op')) return databases(request, await asker(request, 'viewer'))
+  const edgeConfig = await edgeConfigRoute(request, parts)
+  if (edgeConfig) return edgeConfig
+  if (is('POST', 'files', 'op')) return answer(200, await filesAsk((await body(request, MAX_FILES_BODY)) as FilesOp, await asker(request, 'viewer')))
+  if (is('POST', 'jobs')) return jobs(request, await asker(request, 'viewer'))
   if (is('POST', 'protection', 'token')) return protectionToken(request, await asker(request, 'viewer'))
 
   throw new Refusal(404, `the API has no ${method} /${parts.join('/')}`)

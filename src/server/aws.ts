@@ -17,13 +17,20 @@ const profile = process.env.FORKRAIL_AWS_PROFILE ?? (onLambda || process.env.AWS
 
 export const credentials = fromNodeProviderChain(profile ? { profile } : {})
 
+/**
+ * How often a call to the dashboard's tables is tried in all. The SDK's own three run out within
+ * half a second, which a short fault of the table's service outlasts (ride-out.ts); five, with
+ * its growing waits, take about two seconds at most.
+ */
+const TABLE_TRIES = 5
+
 const clients = new Map<string, unknown>()
 /** One client per service and region, kept for the process's life. */
-export function client<T>(Kind: new (cfg: { region: string; credentials: typeof credentials }) => T, region = HOME_REGION): T {
+export function client<T>(Kind: new (cfg: { region: string; credentials: typeof credentials; maxAttempts?: number }) => T, region = HOME_REGION): T {
   const key = `${Kind.name}:${region}`
   let c = clients.get(key) as T | undefined
   if (!c) {
-    c = new Kind({ region, credentials })
+    c = new Kind({ region, credentials, ...(Kind.name === 'DynamoDBClient' ? { maxAttempts: TABLE_TRIES } : {}) })
     clients.set(key, c)
   }
   return c

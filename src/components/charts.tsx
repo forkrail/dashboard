@@ -615,21 +615,24 @@ export function TrendLine({ values, color, className, label }: { values: number[
 
 /* ── bar list ────────────────────────────────────────────────── */
 
+/** `dense`: shorter rows, for a page of many panels. */
 export function BarList({
   items,
   format = compact,
   empty = 'Nothing yet',
+  dense,
 }: {
   items: { key: string; label: ReactNode; value: number; extra?: ReactNode; title?: string }[]
   format?: (v: number) => string
   empty?: string
+  dense?: boolean
 }) {
   const max = Math.max(1, ...items.map((i) => i.value))
   if (!items.length) return <p className="px-4 py-6 text-sm text-muted-foreground">{empty}</p>
   return (
-    <ul className="flex flex-col gap-1">
+    <ul className={cn('flex flex-col', dense ? 'gap-0.5' : 'gap-1')}>
       {items.map((it) => (
-        <li key={it.key} className="group relative flex h-8 items-center gap-3 rounded-lg px-3 text-sm" title={it.title}>
+        <li key={it.key} className={cn('group relative flex items-center gap-3 rounded-lg px-3 text-sm', dense ? 'h-7' : 'h-8')} title={it.title}>
           <span
             aria-hidden
             className="absolute inset-y-0 left-0 rounded-lg bg-series-soft transition-[width] duration-500"

@@ -33,6 +33,7 @@ import type { Account, Actor, Role } from './accounts.ts'
 import * as github from './github.ts'
 import * as tokens from './tokens.ts'
 import { OWN_PROJECT } from './own.ts'
+import { orLast } from './ride-out.ts'
 
 export type { Role } from './accounts.ts'
 
@@ -159,7 +160,19 @@ const identified = new WeakMap<Request, { viewer: Viewer; token: string | null }
 async function accountOf(token: string): Promise<Account | null> {
   const hit = remembered.get(token)
   if (hit && Date.now() - hit.at < REMEMBER_MS) return hit.account
-  const account = await accounts.sessionAccount(token)
+  // A read that fails for a moment doesn't sign out someone seen signed in minutes ago (ride-out.ts).
+  // What it stood in for isn't remembered as new: the next request reads again.
+  let read = false
+  const account = await orLast(
+    async () => {
+      const found = await accounts.sessionAccount(token)
+      read = true
+      return found
+    },
+    hit?.account ? { at: hit.at, value: hit.account } : undefined,
+    'sessions',
+  )
+  if (!read) return account
   if (remembered.size > 5_000) remembered.clear()
   remembered.set(token, { at: Date.now(), account })
   return account

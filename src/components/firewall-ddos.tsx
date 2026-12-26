@@ -1,10 +1,11 @@
 /*
- * The Firewall section's DDoS tab: the routers' own limits, which stand in
- * front of every project (an install's owner changes them here, or pauses
- * them from the CLI). The limits, this project's system bypasses (which apply
- * at once), what the limits refused over the window on every router (an
- * address is counted across all projects), the addresses refused most, and
- * the minutes a router warned of an attack.
+ * The Firewall section's DDoS tab: the routers' own limits on each address.
+ * A project has the install's (an owner changes those here, or pauses them
+ * from the CLI) until a member gives it its own, counted for it alone, for a
+ * busy API say. The limits, this project's system bypasses (both apply at
+ * once), what the limits refused over the window on every router (an address
+ * is counted across all projects), the addresses refused most, and the
+ * minutes a router warned of an attack.
  */
 
 import { useState, type ReactNode } from 'react'
@@ -26,6 +27,7 @@ import { Panel, Segmented, Stat, Tag } from './common'
 import { InfoTip, RangePicker, Unavailable, useAttackMode } from './firewall-section'
 import { Bone, ChartSkeleton, StatsSkeleton } from './skeletons'
 import { ConfirmDialog, failed } from './staged'
+import { DdosNote } from './firewall-ddos-note'
 
 const SERIES = [
   { key: 'requests', label: 'Requests', color: 'var(--error)' },
@@ -41,6 +43,8 @@ export function FirewallDdos({ project, range }: { project: string; range: FwRan
 
   return (
     <>
+      <DdosNote />
+
       <Limits project={project} />
 
       <SystemBypasses project={project} />
@@ -169,17 +173,24 @@ function EmptyState({ icon: Icon, children }: { icon: LucideIcon; children: Reac
   )
 }
 
-/** The routers' limits: whether they're on, the numbers in force, and for an owner the way to change them. */
+/**
+ * The routers' limits for this project: whether they're on, the numbers in force, and the way to
+ * change them: the project's own for a member, the install's (every project without its own) for
+ * an owner. A control function from before projects had their own answers the install's alone.
+ */
 function Limits({ project }: { project: string }) {
   const { data, now } = useAttackMode(project)
   const role = useRole()
-  const [editing, setEditing] = useState(false)
+  const [editing, setEditing] = useState<'project' | 'install' | null>(null)
   const pausedUntil = untilSeconds(data?.paused_until)
   const paused = !!data?.paused && (!pausedUntil || pausedUntil > now)
   // A control function from before the limits were editable doesn't say: they're the defaults then.
   const l = data ? (data.limits ?? OLD_DEFAULTS) : undefined
   const editable = !!data?.limits
+  const own = !!l?.project
   const changed = (k: 'connections' | 'requests' | 'block_s') => !!l && l[k] !== l.defaults[k]
+  // The install's own, which a project's `defaults` are: what an owner changes for every project.
+  const install: ShieldLimits | undefined = l && own ? { ...l, ...l.defaults, project: undefined, max: undefined, custom: false } : l
   const tiles: { key: string; icon: LucideIcon; tone?: 'success' | 'warning'; figure: string; label: string; custom?: boolean; tip: string }[] = [
     {
       key: 'state',
@@ -187,7 +198,9 @@ function Limits({ project }: { project: string }) {
       tone: paused ? 'warning' : 'success',
       figure: paused ? 'Paused' : 'Active',
       label: paused && pausedUntil ? `Until ${hourMin(pausedUntil)} UTC` : 'Always on, every project',
-      tip: 'Every router runs these limits in front of every project, counting each address across all of them. Below them, the accelerator brings AWS Shield Standard against network floods.',
+      tip: own
+        ? 'Every router runs these limits in front of every project. A project with its own counts each address for itself; the others share the install’s.'
+        : 'Every router runs these limits in front of every project, counting each address across all of them. Below them, the accelerator brings AWS Shield Standard against network floods.',
     },
     {
       key: 'connections',
@@ -203,7 +216,7 @@ function Limits({ project }: { project: string }) {
       figure: l ? num(l.requests) : '…',
       label: l ? `requests per ${l.window_s} s per address, then blocked ${blockText(l.block_s)}` : 'requests per 10 s per address',
       custom: changed('requests') || changed('block_s'),
-      tip: 'Past that, the address is blocked on every project: new connections are closed, and requests on open ones get 429.',
+      tip: own && l?.custom ? 'Past that, the address is blocked from this project: its requests here get 429. Other projects keep answering it.' : 'Past that, the address is blocked on every project: new connections are closed, and requests on open ones get 429.',
     },
   ]
   return (
@@ -226,27 +239,53 @@ function Limits({ project }: { project: string }) {
         ))}
       </div>
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t bg-muted/30 px-5 py-2.5">
-        <p className="text-xs text-muted-foreground">{l?.custom ? 'Set for this install, every project.' : 'The defaults, for every project on this install.'}</p>
-        {role === 'Owner' ? (
-          <Button size="sm" variant="outline" disabled={!editable} title={editable || !data ? undefined : 'Needs the control function’s next release'} onClick={() => setEditing(true)}>
-            <SlidersHorizontal />
-            Edit limits
-          </Button>
-        ) : (
-          role && <p className="text-xs text-subtle">An owner of the team can change them.</p>
-        )}
+        <p className="text-xs text-muted-foreground">{limitsWords(l)}</p>
+        <div className="flex flex-wrap items-center gap-2">
+          {own && role === 'Owner' && (
+            <Button size="sm" variant="ghost" onClick={() => setEditing('install')}>
+              Install’s limits
+            </Button>
+          )}
+          {own ? (
+            changesProjects(role) ? (
+              <Button size="sm" variant="outline" onClick={() => setEditing('project')}>
+                <SlidersHorizontal />
+                Edit limits
+              </Button>
+            ) : (
+              role && <p className="text-xs text-subtle">{membersOnly(role, 'changing these limits')}</p>
+            )
+          ) : role === 'Owner' ? (
+            <Button size="sm" variant="outline" disabled={!editable} title={editable || !data ? undefined : 'Needs the control function’s next release'} onClick={() => setEditing('install')}>
+              <SlidersHorizontal />
+              Edit limits
+            </Button>
+          ) : (
+            role && <p className="text-xs text-subtle">An owner of the team can change them.</p>
+          )}
+        </div>
       </div>
-      {editing && l && <LimitsDialog project={project} limits={l} onClose={() => setEditing(false)} />}
+      {editing === 'project' && l && <LimitsDialog project={project} limits={l} onClose={() => setEditing(null)} />}
+      {editing === 'install' && install && <LimitsDialog project={project} limits={install} install onClose={() => setEditing(null)} />}
     </Panel>
   )
 }
 
 const OLD_DEFAULTS: ShieldLimits = { connections: 256, requests: 5_000, window_s: 10, block_s: 600, defaults: { connections: 256, requests: 5_000, block_s: 600 }, custom: false }
 
+/** Under the limits: whose they are. */
+function limitsWords(l: ShieldLimits | undefined) {
+  if (l?.project) return l.custom ? 'This project’s own, counted for it alone.' : 'The install’s, as every project has until it sets its own.'
+  return l?.custom ? 'Set for this install, every project.' : 'The defaults, for every project on this install.'
+}
+
 const blockText = (s: number) => (s % 3600 === 0 ? `${s / 3600} h` : s % 60 === 0 ? `${s / 60} min` : `${s} s`)
 
-/** Change the install's limits, or put them back to the defaults. */
-function LimitsDialog({ project, limits, onClose }: { project: string; limits: ShieldLimits; onClose: () => void }) {
+/**
+ * Change a project's own limits (`limits.project`: up to `limits.max`; a reset gives it the
+ * install's again), or with `install` the install's, or put them back to the defaults.
+ */
+function LimitsDialog({ project, limits, install, onClose }: { project: string; limits: ShieldLimits; install?: boolean; onClose: () => void }) {
   const client = useQueryClient()
   const [connections, setConnections] = useState(String(limits.connections))
   const [requests, setRequests] = useState(String(limits.requests))
@@ -256,17 +295,21 @@ function LimitsDialog({ project, limits, onClose }: { project: string; limits: S
   const d = limits.defaults
   const n = (v: string) => (v.trim() === '' ? NaN : Number(v))
   const values = { connections: n(connections), requests: n(requests), block_s: Math.round(n(minutes) * 60) }
-  const bad = (Object.keys(values) as (keyof typeof values)[]).find((k) => !Number.isInteger(values[k]) || values[k] < SHIELD_RANGES[k][0] || values[k] > SHIELD_RANGES[k][1])
+  const own = !!limits.project
+  // A project's own limits go up to the most a project may set (`limits.max`).
+  const ranges = { ...SHIELD_RANGES, ...(limits.max ? { connections: [SHIELD_RANGES.connections[0], limits.max.connections] as const, requests: [SHIELD_RANGES.requests[0], limits.max.requests] as const } : {}) }
+  const bad = (Object.keys(values) as (keyof typeof values)[]).find((k) => !Number.isInteger(values[k]) || values[k] < ranges[k][0] || values[k] > ranges[k][1])
   const lowered = values.connections < limits.connections || values.requests < limits.requests
 
   const save = async (reset: boolean) => {
     setBusy(reset ? 'reset' : 'save')
     setRefusal(null)
     try {
-      const r = await askFirewall<{ limits: ShieldLimits }>(project, reset ? { op: 'limits', reset: true } : { op: 'limits', reset: true, ...values })
-      client.setQueryData(q.firewallMitigations(project).queryKey, (old: (Mitigations & { now: number }) | undefined) => (old ? { ...old, limits: r.limits } : old))
+      const r = await askFirewall<{ limits: ShieldLimits }>(project, reset ? { op: 'limits', reset: true } : { op: 'limits', reset: true, ...values }, install)
+      // The install's answer is the install's view: the project's is asked again.
+      if (!install) client.setQueryData(q.firewallMitigations(project).queryKey, (old: (Mitigations & { now: number }) | undefined) => (old ? { ...old, limits: r.limits } : old))
       void client.invalidateQueries({ queryKey: q.firewallMitigations(project).queryKey })
-      toast.success(reset ? 'Limits back to the defaults' : 'Limits saved', { description: 'Every router has them within a second.' })
+      toast.success(reset ? (own ? 'This project has the install’s limits again' : 'Limits back to the defaults') : 'Limits saved', { description: 'Every router has them within a second.' })
       onClose()
     } catch (e) {
       setRefusal(e instanceof Error ? e.message : String(e))
@@ -279,7 +322,9 @@ function LimitsDialog({ project, limits, onClose }: { project: string; limits: S
     <label className="grid gap-1.5">
       <span className="flex items-baseline justify-between gap-3 text-sm font-medium">
         {label}
-        <span className="text-xs font-normal text-subtle">Default {def}</span>
+        <span className="text-xs font-normal text-subtle">
+          {own ? 'Install’s' : 'Default'} {def}
+        </span>
       </span>
       <span className="flex items-center gap-2">
         <Input value={value} onChange={(e) => (set(e.target.value), setRefusal(null))} inputMode="numeric" className="tnum w-36" />
@@ -293,12 +338,12 @@ function LimitsDialog({ project, limits, onClose }: { project: string; limits: S
     <Dialog open onOpenChange={(o) => !o && !busy && onClose()}>
       <DialogContent className="sm:max-w-md" showCloseButton={!busy}>
         <DialogHeader>
-          <DialogTitle>DDoS limits</DialogTitle>
-          <DialogDescription>Per address, counted over every project on this install. Saved limits apply at once on every router.</DialogDescription>
+          <DialogTitle>{own ? 'This project’s DDoS limits' : 'DDoS limits'}</DialogTitle>
+          <DialogDescription>{own ? 'Per address, for this project alone. Saved limits apply at once on every router.' : 'Per address, counted over every project on this install. Saved limits apply at once on every router.'}</DialogDescription>
         </DialogHeader>
         <div className="grid gap-4">
-          {field('Open connections', connections, setConnections, 'per address', num(d.connections), `${num(SHIELD_RANGES.connections[0])} to ${num(SHIELD_RANGES.connections[1])}`)}
-          {field('Requests', requests, setRequests, 'per address in 10 s', num(d.requests), `${num(SHIELD_RANGES.requests[0])} to ${num(SHIELD_RANGES.requests[1])}`)}
+          {field('Open connections', connections, setConnections, 'per address', num(d.connections), `${num(ranges.connections[0])} to ${num(ranges.connections[1])}`)}
+          {field('Requests', requests, setRequests, 'per address in 10 s', num(d.requests), `${num(ranges.requests[0])} to ${num(ranges.requests[1])}`)}
           {field('Then blocked for', minutes, setMinutes, 'minutes', String(d.block_s / 60), '1 to 1,440')}
         </div>
         {lowered && !bad && (
@@ -312,7 +357,7 @@ function LimitsDialog({ project, limits, onClose }: { project: string; limits: S
           {limits.custom && (
             <Button variant="ghost" className="sm:mr-auto" disabled={!!busy} onClick={() => void save(true)}>
               {busy === 'reset' && <Loader2 className="animate-spin" />}
-              Reset to defaults
+              {own ? 'Use the install’s' : 'Reset to defaults'}
             </Button>
           )}
           <Button variant="outline" onClick={onClose} disabled={!!busy}>
@@ -371,7 +416,7 @@ function Episodes({ episodes, error, now }: { episodes?: { time: number; region:
 /* ── system bypasses ─────────────────────────────────────────── */
 
 function SystemBypasses({ project }: { project: string }) {
-  const { data, isError, error } = useQuery(q.firewallMitigations(project))
+  const { data, isError, error } = useAttackMode(project)
   const summary = useQuery(q.project(project))
   const client = useQueryClient()
   const role = useRole()

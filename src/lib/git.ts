@@ -25,7 +25,7 @@ export function branchProblem(branch: string): string | null {
 }
 
 /** Names no project takes: as `<name>.<base>` they'd stand for the install's own addresses. */
-export const RESERVED_PROJECT_NAMES: readonly string[] = ['www', 'api', 'app', 'docs', 'dashboard', 'admin', 'status', 'mail']
+export const RESERVED_PROJECT_NAMES: readonly string[] = ['www', 'api', 'app', 'docs', 'dashboard', 'admin', 'status', 'mail', 'storage']
 
 /**
  * Why a project's name won't do, or null: 1-40 of a-z, 0-9 and -, not starting

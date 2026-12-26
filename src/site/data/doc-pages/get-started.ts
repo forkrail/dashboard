@@ -414,7 +414,7 @@ export const GET_STARTED_PAGES: DocPage[] = [
         blocks: [
           {
             type: 'p',
-            text: 'An install moves to a newer release in about 20 minutes while its apps keep serving. In the dashboard, **Settings → Updates** shows the release you run and the newest one out. It looks once a day and emails the alert address when there’s a new one. An owner presses **Upgrade**, and **Go back** returns to the release before.',
+            text: 'An install moves to a newer release in about 20 minutes while its apps keep serving. In the dashboard, **Settings → Updates** shows the release you run and the newest one out. It looks once a day; when there’s a new one it emails the alert address, and owners see an **Update** button in the top bar. An owner presses **Upgrade**, and **Go back** returns to the release before.',
           },
           {
             type: 'p',
@@ -427,7 +427,11 @@ export const GET_STARTED_PAGES: DocPage[] = [
           },
           {
             type: 'p',
-            text: 'An install from 0.1.6 or before upgrades from a terminal the first time; that upgrade adds the upgrader the dashboard’s button uses. The router is swapped behind a health check and the dashboard goes last, so a step that fails leaves the release before serving, and running the upgrade again carries on where it stopped. The dashboard only takes releases signed with forkrail’s release key. Update the CLI on every computer that deploys to an upgraded install.',
+            text: 'An install from 0.1.6 or before upgrades from a terminal the first time; that upgrade adds the upgrader the dashboard’s button uses. The router is swapped behind a health check and the dashboard goes last, so a step that fails leaves the release before serving, and running the upgrade again carries on where it stopped. The dashboard only takes releases signed with forkrail’s release key.',
+          },
+          {
+            type: 'p',
+            text: 'After an upgrade, update the CLI on every computer that deploys with AWS credentials: a CLI that’s too old for the install says so and stops. Then deploy each production app once more. A deployment keeps the runtime it was made with, so an older one doesn’t get what the release added to it.',
           },
         ],
       },
@@ -688,7 +692,7 @@ export const GET_STARTED_PAGES: DocPage[] = [
               'Framework adapters: `@sveltejs/adapter-vercel`, `@astrojs/vercel`, Nitro’s `vercel` preset, `@vercel/react-router` and `@vercel/remix`.',
               'System variables your code reads: `VERCEL=1`, `VERCEL_ENV`, `VERCEL_URL`, `VERCEL_BRANCH_URL`, `VERCEL_PROJECT_PRODUCTION_URL`, `VERCEL_REGION`, `VERCEL_DEPLOYMENT_ID` and the `VERCEL_GIT_*` variables.',
               'Request headers: `x-vercel-forwarded-for`, `x-vercel-id` and the `x-vercel-ip-*` location headers.',
-              'Packages: `@vercel/functions` (`waitUntil`, `geolocation`, `ipAddress`), `@vercel/analytics` (reports to forkrail’s [Web Analytics](/docs/web-analytics)), `@vercel/firewall` rate limit checks, `@vercel/og`, `@vercel/otel`, and services you reach with your own key (Neon, Upstash, Edge Config).',
+              'Packages: `@vercel/functions` (`waitUntil`, `geolocation`, `ipAddress`), `@vercel/analytics` (reports to forkrail’s [Web Analytics](/docs/web-analytics)), `@vercel/firewall` rate limit checks, `@vercel/og`, `@vercel/otel`, `@vercel/blob` and `@vercel/edge-config` (see [Storage](/docs/storage)), and services you reach with your own key (Neon, Upstash).',
             ],
           },
         ],
@@ -741,15 +745,16 @@ export const GET_STARTED_PAGES: DocPage[] = [
             headers: ['Package', 'Fix'],
             rows: [
               ['`ai` 5+ / `@ai-sdk/gateway` (AI Gateway)', 'Set `AI_GATEWAY_API_KEY`, or call a provider directly, such as `@ai-sdk/amazon-bedrock` with a project IAM role.'],
-              ['`@vercel/blob`', 'Set `BLOB_READ_WRITE_TOKEN`, or move the files to S3.'],
-              ['`workflow` (Workflow SDK)', 'Set `WORKFLOW_TARGET_WORLD=@workflow/world-postgres` with a Postgres URL.'],
               ['`@vercel/flags-core`, `@flags-sdk/vercel`', 'Set the `FLAGS` SDK key.'],
               ['`@vercel/sandbox`', 'Pass a `VERCEL_TOKEN`, team id and project id to `Sandbox.create`.'],
-              ['`@vercel/queue`', 'Use a queue in your own account, such as SQS, with a project role.'],
               ['`@vercel/kms`, `@vercel/oidc-aws-credentials-provider`', 'Give the project an IAM role: `forkrail project NAME --role ROLE`. The AWS SDK picks it up with no keys.'],
               ['`@vercel/passport`', 'Sign-in in the app, or [deployment protection](/docs/deployment-protection) for a team-only site.'],
-              ['`upgradeWebSocket()`', 'WebSockets aren’t supported yet. Use a WebSocket service of its own.'],
+              ['`upgradeWebSocket()`', 'Nothing to do: it works as it is. See [WebSockets](/docs/websockets).'],
             ],
+          },
+          {
+            type: 'p',
+            text: 'Vercel Queues (`@vercel/queue`) and the Workflow SDK (`workflow`) need nothing: they run as they are. See [Queues and workflows](/docs/queues).',
           },
         ],
       },
@@ -776,7 +781,7 @@ export const GET_STARTED_PAGES: DocPage[] = [
     seoTitle: 'forkrail vs Vercel: what differs',
     summary: 'forkrail follows Vercel’s behavior wherever it can, down to headers and error codes. This page lists where it differs on purpose, and what isn’t built yet.',
     description:
-      'How forkrail differs from Vercel: where it runs, billing, functions, builds, caching and regions, and the features that aren’t built yet, such as WebSockets.',
+      'How forkrail differs from Vercel: where it runs, billing, functions, builds, caching and regions, and the features that aren’t built yet, such as edge regions.',
     sections: [
       {
         id: 'same',
@@ -827,7 +832,6 @@ export const GET_STARTED_PAGES: DocPage[] = [
           {
             type: 'list',
             items: [
-              '**WebSockets.** Functions don’t accept WebSocket connections.',
               '**Edge regions.** The router runs in your install’s region, not at points of presence around the world. More router regions are coming to the installer.',
               '**Sign-in other than GitHub** for the dashboard.',
               '**Cache tag invalidation** of optimized images by source image.',

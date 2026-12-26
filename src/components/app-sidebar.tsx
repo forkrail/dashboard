@@ -12,6 +12,7 @@ import {
   Check,
   ChevronsUpDown,
   CircleUser,
+  Database,
   Globe,
   House,
   Layers,
@@ -25,9 +26,10 @@ import {
   Server,
   Settings,
   Shield,
-  Signpost,
+  Network,
   Sun,
   Variable,
+  Workflow,
   type LucideIcon,
 } from 'lucide-react'
 
@@ -77,6 +79,7 @@ const TEAM: Item[] = [
   { to: '/observability', label: 'Observability', icon: Activity },
   { to: '/domains', label: 'Domains', icon: Globe },
   { to: '/environment-variables', label: 'Environment variables', icon: Variable },
+  { to: '/storage', label: 'Storage', icon: Database },
 ]
 
 const TEAM_MORE: Item[] = [
@@ -91,8 +94,9 @@ const PROJECT: Item[] = [
   { to: '/projects/$project/analytics', label: 'Analytics', icon: ChartSpline, web: true },
   { to: '/projects/$project/observability', label: 'Observability', icon: Activity },
   { to: '/projects/$project/domains', label: 'Domains', icon: Globe },
-  { to: '/projects/$project/routing', label: 'Routing', icon: Signpost },
+  { to: '/projects/$project/cdn', label: 'CDN', icon: Network },
   { to: '/projects/$project/firewall', label: 'Firewall', icon: Shield },
+  { to: '/projects/$project/workflows', label: 'Workflows', icon: Workflow },
   { to: '/projects/$project/schedules', label: 'Schedules', icon: CalendarClock },
   { to: '/projects/$project/environment-variables', label: 'Environment variables', icon: Variable },
   { to: '/projects/$project/settings', label: 'Settings', icon: Settings },

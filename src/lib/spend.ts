@@ -199,6 +199,15 @@ export const METER_LABELS: Record<string, string> = {
   s3_get: 'Storage reads',
   s3_put: 'Storage writes',
   kms_decrypts: 'Key use',
+  // Queues and workflows (crates/common/src/prices.rs). Queue operations and workflow events are counted, at no cost of their own.
+  queue_requests: 'Queue messages',
+  queue_operations: 'Queue operations',
+  table_writes: 'Database writes',
+  table_reads: 'Database reads',
+  scheduler_runs: 'Messages due later',
+  workflow_events: 'Workflow events',
+  workflow_bytes: 'Workflow data written',
+  workflow_storage_mb_h: 'Workflow data kept',
 }
 export const meterLabel = (m: string) => METER_LABELS[m] ?? m
 

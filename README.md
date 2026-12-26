@@ -47,7 +47,7 @@ Everything you'd look for on a hosting platform, where you'd expect to find it:
 - **Observability.** Requests, errors, durations and cold starts per route, the outside APIs your apps call, middleware and the cache.
 - **Web Analytics.** Visitors, pages, referrers and custom events, without cookies.
 - **Firewall.** Custom rules, rate limits, IP blocks, bot challenges and attack mode, with the traffic each one stopped.
-- **Domains, environment variables, cron jobs and Git.** Everything a project needs to go live, including deploy hooks and per-branch domains.
+- **Domains, environment variables, cron jobs, queues, workflows and Git.** Everything a project needs to go live, including deploy hooks and per-branch domains.
 - **Usage and spend.** What each project cost this month, item by item and day by day, and the budgets that pause a project when it's reached.
 - **Team.** GitHub sign-in, owners and members, notifications, email and webhooks.
 

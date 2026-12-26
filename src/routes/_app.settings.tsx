@@ -26,6 +26,7 @@ function TeamSettings() {
             { label: 'Email', to: '/settings/email' },
             { label: 'Webhooks', to: '/settings/webhooks' },
             { label: 'Deployments', to: '/settings/deployments' },
+            { label: 'Integrations', to: '/settings/integrations' },
             { label: 'Updates', to: '/settings/updates' },
           ]}
         />

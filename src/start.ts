@@ -1,16 +1,20 @@
 /*
  * Every request the server answers passes through here: no framing by other
  * sites, CSRF checks for server functions (what Start does by default when this
- * file doesn't exist), then the sign-in gate (`server/auth.ts`). Static files are
+ * file doesn't exist) and for the routes (`cross-site.ts`), then the sign-in gate
+ * (`server/auth.ts`). Static files are
  * served before this, by the router from S3 or by Nitro, and need no session.
  * Every server function then runs inside demo values (`server/demo.ts`), which
  * do nothing unless the asking browser has them on.
  */
 
 import { createCsrfMiddleware, createMiddleware, createStart } from '@tanstack/react-start'
+import { crossSite } from './cross-site.ts'
 import { withSecurityHeaders } from './security-headers.ts'
 
 const csrf = createCsrfMiddleware({ filter: (ctx) => ctx.handlerType === 'serverFn' })
+
+const ownPages = createMiddleware().server(async ({ request, pathname, next, handlerType }) => crossSite(request, pathname, handlerType) ?? next())
 
 const gate = createMiddleware().server(async ({ request, pathname, next, handlerType }) => {
   const auth = await import('./server/auth.ts')
@@ -41,4 +45,4 @@ const demoValues = createMiddleware({ type: 'function' }).server(async (ctx) => 
   return (await around(name, ctx.data, ctx.next as never)) as never
 })
 
-export const startInstance = createStart(() => ({ requestMiddleware: [unframed, csrf, gate], functionMiddleware: [demoValues] }))
+export const startInstance = createStart(() => ({ requestMiddleware: [unframed, csrf, ownPages, gate], functionMiddleware: [demoValues] }))

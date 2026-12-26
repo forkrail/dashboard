@@ -134,3 +134,6 @@ export type CachePaths = {
   recorded: boolean
   paths: { path: string; requests: number; served: number; hit: number; stale: number; miss: number }[]
 }
+
+/** The routes' search: a range a link names, but 24h (the default) left out. */
+export const rangeSearch = (s: Record<string, unknown>): { range?: Range } => (isRange(s.range) && s.range !== '24h' ? { range: s.range } : {})

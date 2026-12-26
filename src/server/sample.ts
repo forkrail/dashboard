@@ -23,8 +23,11 @@ import type { RoutingTraffic } from './metrics.ts'
 import type { CacheOp, KeepWarmSetting } from '../lib/next.ts'
 import type { SpendOp, SpendState, SpendView } from '../lib/spend.ts'
 import type { UpdatesView, UpgradeOp } from '../lib/updates.ts'
+import type { EdgeConfigOp } from '../lib/edge-config.ts'
+import type { FilesOp } from '../lib/files.ts'
 import { monthAround } from './spend.ts'
 import * as nx from './next-sample.ts'
+import * as cdn from './cdn-sample.ts'
 import * as os from './observability-sample.ts'
 import * as was from './web-analytics-sample.ts'
 import type { WebEnv, WebFilters, WebRange } from '../lib/web-analytics.ts'
@@ -81,10 +84,10 @@ export async function routingTraffic(project: string): Promise<RoutingTraffic> {
   // A framework's site answers through its framework's routes, which come with its build.
   const framework = !site ? fx.SITES[project]?.framework : undefined
   const steps = site
-    ? { rules: 2_140, static: 15_872, router: 391 }
+    ? { firewall: 212, rules: 2_140, static: 15_872, router: 391 }
     : framework
-      ? { rules: 1_619, static: 2_311, function: 4_120, router: 37 }
-      : { rules: 0, function: 51_204, router: 166 }
+      ? { firewall: 96, rules: 1_619, static: 2_311, cache: 1_286, function: 2_834, router: 37 }
+      : { firewall: 1_310, rules: 0, function: 51_204, router: 166 }
   const rules = site
     ? [
         { rule: 'redirects[0]', requests: 1_408 },
@@ -193,6 +196,11 @@ export async function nextBuild(project: string, id: string) {
 
 export async function cacheSplit(project: string | undefined, range: Range, now: number) {
   return os.cacheSplit(project, range, now)
+}
+
+/** A project's CDN section: where requests were answered, what the caches did (cdn-sample.ts). */
+export async function cdnOverview(project: string, range: Range, now: number) {
+  return cdn.cdnOverview(project, range, now)
 }
 
 /* ── the Observability tabs (server/observability-sample.ts) ──── */
@@ -733,4 +741,16 @@ export async function upgradeOp(_op: UpgradeOp, _actor: string, _role?: string):
 export async function spendOp(op: SpendOp, _actor: string, _role?: string): Promise<ControlResult> {
   if (op.op === 'get') return { ok: true, result: (await spend(Date.now())).view }
   return { ok: false, error: SAMPLE }
+}
+
+/* ── Edge Config and Files ───────────────────────────────────── */
+
+/** Sample stores kept in this server's memory (edge-config-sample.ts), so the pages can be tried; a change, as a live one, is a member's. */
+export async function edgeConfig(op: EdgeConfigOp, actor: string, role?: string): Promise<ControlResult> {
+  return (await import('./edge-config-sample.ts')).run(op, actor, role)
+}
+
+/** Sample stores kept in this server's memory (files-sample.ts); a change, as a live one, is a member's. */
+export async function files(op: FilesOp, actor: string, role?: string): Promise<ControlResult> {
+  return (await import('./files-sample.ts')).run(op, actor, role)
 }

@@ -4,7 +4,7 @@ import { keepPreviousData, useQuery, useSuspenseQuery } from '@tanstack/react-qu
 
 import { q } from '#/lib/api'
 import type { Range } from '#/lib/data/types'
-import { compact, ms, num, pct, rate } from '#/lib/format'
+import { compact, ms, msFrom0, num, pct, rate } from '#/lib/format'
 import { MW_RESULTS, MW_WORDS } from '#/lib/observability'
 import { cn } from '#/lib/utils'
 import { Legend, Lines, StackedColumns } from './charts'
@@ -59,7 +59,7 @@ export function MiddlewareTab({ project, range }: { project?: string; range: Ran
           <StackedColumns points={m.series.map((p) => ({ t: p.t, values: shown.map((k) => p.results[k]) }))} series={series} bucketMs={m.bucketMs} height={200} />
         </ChartCard>
         <ChartCard title="Time in middleware" description="Before the page or route ran" legend={<Legend series={LATENCY_SERIES} />}>
-          <Lines points={m.series.map((p) => ({ t: p.t, values: [p.p50, p.p95] }))} series={LATENCY_SERIES} bucketMs={m.bucketMs} format={ms} label="Middleware time p50 and p95" height={200} />
+          <Lines points={m.series.map((p) => ({ t: p.t, values: [p.p50, p.p95] }))} series={LATENCY_SERIES} bucketMs={m.bucketMs} format={msFrom0} label="Middleware time p50 and p95" height={200} />
         </ChartCard>
       </div>
       <TablePanel

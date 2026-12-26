@@ -24,8 +24,11 @@ import { type SpendOp, type SpendState, withBuilds } from '../lib/spend.ts'
 import { spendMonth, spendView } from './spend.ts'
 import * as up from './updates.ts'
 import type { UpgradeOp } from '../lib/updates.ts'
+import { EDGE_CONFIG_LOOKS, type EdgeConfigOp } from '../lib/edge-config.ts'
+import { FILES_LOOKS, type FilesOp } from '../lib/files.ts'
 import { FIREWALL_LOOKING_OPS, developerRefusal } from './roles.ts'
 import * as m from './metrics.ts'
+import type { CdnOverview } from '../lib/cdn.ts'
 import * as wa from './web-analytics.ts'
 import type { WebEnv, WebFilters, WebRange } from '../lib/web-analytics.ts'
 import * as sch from './schedules.ts'
@@ -258,6 +261,20 @@ export async function nextBuild(_project: string, id: string) {
 /** What the cache did with a project's requests over a window, from the request log. */
 export async function cacheSplit(project: string | undefined, range: Range, _now: number) {
   return cacheSplitCached(`${project ?? ''}|${range}`)
+}
+
+/** A project's CDN section (lib/cdn.ts, metrics.ts `cdnOverview`), kept 15 s. */
+const cdnCached = cachedBy(
+  15_000,
+  (key: string) => {
+    const [project, range] = key.split('|')
+    return m.cdnOverview(project, range as Range, Date.now())
+  },
+  5 * 60_000,
+)
+
+export async function cdnOverview(project: string, range: Range, _now: number): Promise<CdnOverview | null> {
+  return cdnCached(`${project}|${range}`)
 }
 
 /* ── the Observability tabs (server/metrics.ts) ──────────────── */
@@ -648,6 +665,25 @@ export async function upgradeOp(op: UpgradeOp, actor: string, role?: Role): Prom
   const result = await control({ action: 'upgrade', ...op }, actor, 'dashboard', role)
   up.forget()
   return result
+}
+
+/* ── Edge Config and Files ───────────────────────────────────── */
+
+/**
+ * One op on the install's Edge Config stores, through the control function
+ * (crates/cli/src/edge_config.rs). Looking is anyone's and changes no state
+ * the pages cache; a developer is refused a change in `act`, and the control
+ * function checks again.
+ */
+export async function edgeConfig(op: EdgeConfigOp, actor: string, role?: Role): Promise<ControlResult> {
+  if (EDGE_CONFIG_LOOKS.includes(op.op)) return control({ action: 'edge_config', ...op }, actor, 'dashboard', role)
+  return act({ action: 'edge_config', ...op }, actor, role)
+}
+
+/** One op on the install's Files stores (crates/cli/src/files.rs), as `edgeConfig`: a folder is looked into often. */
+export async function files(op: FilesOp, actor: string, role?: Role): Promise<ControlResult> {
+  if (FILES_LOOKS.includes(op.op)) return control({ action: 'files', ...op }, actor, 'dashboard', role)
+  return act({ action: 'files', ...op }, actor, role)
 }
 
 /* ── the firewall ────────────────────────────────────────────── */

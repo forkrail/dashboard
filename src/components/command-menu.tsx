@@ -1,6 +1,6 @@
 import { useNavigate } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
-import { Activity, Camera, ChartNoAxesColumn, Crosshair, Eye, EyeOff, FolderPlus, Globe, Layers, LayoutGrid, Logs, Moon, Settings, Sun, Variable } from 'lucide-react'
+import { Activity, Camera, ChartNoAxesColumn, Crosshair, Database, Eye, EyeOff, FolderPlus, Globe, Layers, LayoutGrid, Logs, Moon, Settings, Sun, Variable } from 'lucide-react'
 
 import { q } from '#/lib/api'
 import { useTheme } from '#/lib/theme'
@@ -30,6 +30,7 @@ const PAGES = [
   { to: '/observability', label: 'Observability', icon: Activity },
   { to: '/domains', label: 'Domains', icon: Globe },
   { to: '/environment-variables', label: 'Environment variables', icon: Variable },
+  { to: '/storage', label: 'Storage', icon: Database },
   { to: '/usage', label: 'Usage', icon: ChartNoAxesColumn },
   { to: '/settings', label: 'Settings', icon: Settings },
 ] as const

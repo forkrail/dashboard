@@ -1,15 +1,15 @@
 /*
- * A project's Routing section: one entry in the sidebar, with three tabs.
- * Overview shows the order every request goes through (the router's, in
- * crates/router/src/proxy.rs) and what each step answered over the last day;
- * Redirects and Rules are the project's own bulk redirects and routing rules,
- * which change without a redeploy.
+ * A project's routing, in its CDN section (cdn-section.tsx): the order every
+ * request goes through (the router's, in crates/router/src/proxy.rs) and what
+ * each step answered over the last day. Redirects and Routing rules are the
+ * project's own bulk redirects and routing rules, which change without a
+ * redeploy, each a tab of the section.
  */
 
 import type { ReactNode } from 'react'
 import { Link, useHydrated } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
-import { ArrowRight, Box, CornerDownRight, FileText, Signpost, SquareFunction, TriangleAlert } from 'lucide-react'
+import { ArrowRight, Box, CornerDownRight, Database, FileText, Globe, Shield, Signpost, SquareFunction, TriangleAlert } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 
 import { q } from '#/lib/api'
@@ -17,37 +17,6 @@ import type { RoutingVersions } from '#/lib/routing'
 import { cn } from '#/lib/utils'
 import { Panel, PanelHeader, Tag, runtimeLabel, sectionLink } from './common'
 import { routingCount } from './routing-view'
-
-export const ROUTING_SECTION_DESCRIPTION = 'The steps every request goes through, in order. Bulk redirects and routing rules change without a redeploy.'
-
-const TABS = [
-  { to: '/projects/$project/routing', label: 'Overview', exact: true },
-  { to: '/projects/$project/routing/redirects', label: 'Bulk redirects', exact: false },
-  { to: '/projects/$project/routing/rules', label: 'Routing rules', exact: false },
-] as const
-
-/** The section's tabs, as links: each tab has its own address. */
-export function RoutingTabs({ project }: { project: string }) {
-  return (
-    <nav aria-label="Routing" className="scroll-thin -mx-1 mb-7 flex gap-1 overflow-x-auto border-b px-1">
-      {TABS.map((t) => (
-        <Link
-          key={t.to}
-          to={t.to}
-          params={{ project }}
-          activeOptions={{ exact: t.exact, includeSearch: false }}
-          className={cn(
-            'relative -mb-px inline-flex h-10 shrink-0 items-center rounded-t-lg px-3 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground',
-            'after:absolute after:inset-x-2 after:bottom-0 after:h-0.5 after:rounded-full after:bg-signal after:opacity-0 after:transition-opacity',
-            'data-[status=active]:text-foreground data-[status=active]:after:opacity-100',
-          )}
-        >
-          {t.label}
-        </Link>
-      ))}
-    </nav>
-  )
-}
 
 /** A tab's own heading: what it is, and its actions. */
 export function TabHeader({ title, description, actions }: { title?: ReactNode; description?: ReactNode; actions?: ReactNode }) {
@@ -104,6 +73,7 @@ export function RoutingOverview({ project }: { project: string }) {
   // arrives and the browser after, and the two must start out the same.
   const hydrated = useHydrated()
   const traffic = useQuery(q.routingTraffic(project))
+  const edge = useQuery(q.cdnOverview(project, '24h'))
   const redirects = useQuery(q.routingVersions(project, 'redirects'))
   const rules = useQuery(q.routingVersions(project, 'routes'))
   const summary = useQuery(q.project(project))
@@ -127,14 +97,34 @@ export function RoutingOverview({ project }: { project: string }) {
   const ru = liveState(hydrated ? rules.data : undefined, ['rule', 'rules'])
   const loading = <span className="text-subtle">…</span>
 
-  const manage = (to: '/projects/$project/routing/redirects' | '/projects/$project/routing/rules', label: string) => (
+  const manage = (to: '/projects/$project/cdn/redirects' | '/projects/$project/cdn/rules', label: string) => (
     <Link to={to} params={{ project }} className={cn(sectionLink, 'inline-flex items-center gap-1')}>
       {label} <ArrowRight className="size-3" />
     </Link>
   )
   const staged = <Tag tone="warning">Unpublished changes</Tag>
 
+  // The edge cache is a step only on an install with CloudFront in front of its routers.
+  const atEdge = hydrated && !!edge.data?.cdn?.edge
   const list: Step[] = [
+    ...(atEdge
+      ? [
+          {
+            key: 'edge',
+            icon: Globe,
+            title: 'Edge cache',
+            description: 'Files and answers kept near the visitor. A hit never goes further.',
+            requests: edge.data?.cdn?.totals.hits ?? 0,
+          },
+        ]
+      : []),
+    {
+      key: 'firewall',
+      icon: Shield,
+      title: 'Firewall',
+      description: 'Blocks, challenges and rate limits.',
+      requests: steps.firewall ?? 0,
+    },
     {
       key: 'project_bulk',
       icon: CornerDownRight,
@@ -147,7 +137,7 @@ export function RoutingOverview({ project }: { project: string }) {
         </>
       ),
       requests: steps.project_bulk ?? 0,
-      link: manage('/projects/$project/routing/redirects', r.live ? 'Manage' : 'Add redirects'),
+      link: manage('/projects/$project/cdn/redirects', r.live ? 'Manage' : 'Add redirects'),
     },
     {
       key: 'project_rules',
@@ -161,7 +151,7 @@ export function RoutingOverview({ project }: { project: string }) {
         </>
       ),
       requests: steps.project_rules ?? 0,
-      link: manage('/projects/$project/routing/rules', ru.live ? 'Manage' : 'Add rules'),
+      link: manage('/projects/$project/cdn/rules', ru.live ? 'Manage' : 'Add rules'),
     },
     {
       key: 'deployment',
@@ -208,6 +198,13 @@ export function RoutingOverview({ project }: { project: string }) {
     ...(hasFunction || !d
       ? [
           {
+            key: 'cache',
+            icon: Database,
+            title: 'Server cache',
+            description: 'Pages and answers the routers keep. A hit never reaches the function.',
+            requests: steps.cache ?? 0,
+          },
+          {
             key: 'function',
             icon: SquareFunction,
             title: 'The function',
@@ -220,7 +217,7 @@ export function RoutingOverview({ project }: { project: string }) {
       key: 'router',
       icon: TriangleAlert,
       title: hasFunction ? 'Answered by the router' : 'Not found',
-      description: hasFunction ? 'A 404 for a path nothing serves, a refused request, or // sent to /.' : 'Nothing matched (the 404 page), or // sent to /.',
+      description: hasFunction ? 'A 404 for a path nothing serves, a bad request, or // sent to /.' : 'Nothing matched (the 404 page), or // sent to /.',
       requests: steps.router ?? 0,
     },
   ]

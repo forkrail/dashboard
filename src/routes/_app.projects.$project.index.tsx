@@ -17,7 +17,7 @@ import { TrackMap } from '#/components/track-map'
 import { Button } from '#/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '#/components/ui/dropdown-menu'
 import { q } from '#/lib/api'
-import { ago, bytes, compact, countryName, dateTime, flag, ms, pct, useNow, rate } from '#/lib/format'
+import { ago, bytes, compact, countryName, dateTime, flag, ms, num, pct, useNow, rate } from '#/lib/format'
 import type { Deployment } from '#/lib/data/types'
 import { cn } from '#/lib/utils'
 
@@ -221,7 +221,7 @@ function Overview({ name }: { name: string }) {
                 {prod.runtime === 'static' ? (
                   <>
                     None
-                    <span className="mt-0.5 block text-xs text-muted-foreground">{prod.staticFiles ? `${prod.staticFiles.files} files, served by the routers` : 'Files served by the routers'}</span>
+                    <span className="mt-0.5 block text-xs text-muted-foreground">{prod.staticFiles ? `${num(prod.staticFiles.files)} ${prod.staticFiles.files === 1 ? 'file' : 'files'}, served by the routers` : 'Files served by the routers'}</span>
                   </>
                 ) : (
                   <>
@@ -260,7 +260,7 @@ function Overview({ name }: { name: string }) {
             <p className="text-xs text-muted-foreground">Oldest on the left. Previews branch off; a promotion joins the main line.</p>
           </div>
           <Link to="/projects/$project/deployments" params={{ project: name }} className={sectionLink}>
-            All {deployments.length} deployments
+            {deployments.length === 1 ? 'See the deployment' : `All ${deployments.length} deployments`}
           </Link>
         </div>
         <Panel className="px-5 pt-3 pb-4">

@@ -43,6 +43,21 @@ type RouteDeployment = {
   static?: string
   /** Its routing program (`static/rules/<sha>.json`). */
   rules?: string
+  /** Its queue consumers, from `vercel.json` and the build. */
+  queues?: RouteConsumer[]
+}
+
+/** A queue consumer as the routing table has it (crates/common/src/queue.rs `Consumer`). */
+export type RouteConsumer = {
+  path: string
+  group: string
+  /** A topic, or a prefix ending in `*`. */
+  topic: string
+  file?: string
+  retry_after_s?: number
+  initial_delay_s?: number
+  max_deliveries?: number
+  max_concurrency?: number
 }
 
 /** A custom domain's entry (crates/common/src/routes.rs, `CustomDomain`). Entries from before C2 have only `project`. */
@@ -523,6 +538,11 @@ export async function connectedTo(repoId: number): Promise<string[]> {
 export async function listProjects(): Promise<Project[]> {
   const [files, r, s] = await Promise.all([projectFiles(), routes(), settings()])
   return files.map((f) => toProject(f, r, s.base_domain))
+}
+
+/** A deployment's queue consumers. */
+export async function consumersOf(deployment: string): Promise<RouteConsumer[]> {
+  return (await routes()).deployments[deployment]?.queues ?? []
 }
 
 export async function getProject(name: string): Promise<Project | null> {

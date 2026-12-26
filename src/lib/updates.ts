@@ -129,3 +129,17 @@ export function underWay(run: UpdateRun | undefined, now: number): boolean {
 export function stopped(run: UpdateRun | undefined, now: number): boolean {
   return !!run && (run.state === 'failed' || (run.state === 'running' && now - run.beatAt > STALE_MS))
 }
+
+/**
+ * What the top bar says of updates (components/update-button.tsx): a newer
+ * release to move to, one being moved to now, or nothing. Only to an owner,
+ * who can act on it. A release the install went back from isn't offered
+ * again there: its owner left it on purpose, and Settings > Updates still has it.
+ */
+export function topbarUpdate(v: UpdatesView | undefined): { kind: 'out'; version: string } | { kind: 'going'; op: UpdateRun['op']; to: string } | null {
+  if (!v?.owner) return null
+  if (v.run && underWay(v.run, v.now)) return { kind: 'going', op: v.run.op, to: v.run.to }
+  if (!v.newer || !v.latest) return null
+  if (v.run?.op === 'back' && v.run.state === 'done' && v.run.from === v.latest.version) return null
+  return { kind: 'out', version: v.latest.version }
+}

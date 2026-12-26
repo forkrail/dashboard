@@ -8,7 +8,7 @@
  */
 
 import { useState, type ReactNode } from 'react'
-import { Link } from '@tanstack/react-router'
+import { Link, useHydrated } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { CircleAlert, Info, Loader2, ShieldAlert, ShieldCheck } from 'lucide-react'
 import { toast } from 'sonner'
@@ -37,6 +37,7 @@ const TABS = [
 
 /** The section's tabs, as links that keep the chosen window. */
 export function FirewallTabs({ project, range, pending }: { project: string; range?: FwRange; pending?: number }) {
+  const hydrated = useHydrated()
   return (
     <nav aria-label="Firewall" className="scroll-thin -mx-1 mb-7 flex gap-1 overflow-x-auto border-b px-1">
       {TABS.map((t) => (
@@ -53,7 +54,7 @@ export function FirewallTabs({ project, range, pending }: { project: string; ran
           )}
         >
           {t.label}
-          {t.to === '/projects/$project/firewall/settings' && pending ? (
+          {t.to === '/projects/$project/firewall/settings' && hydrated && pending ? (
             <span className="tnum inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-warning-soft px-1 text-2xs font-semibold text-warning" title={`${pending} unpublished`}>
               {pending}
             </span>
@@ -166,7 +167,7 @@ export const pendingText = (n: number) => `${n} unpublished change${n === 1 ? ''
 
 /** A change in a few words: "Added rule Login attempts". */
 export function changeText(c: FwChange) {
-  const what = c.kind === 'rule' ? 'rule' : c.kind === 'ip' ? 'IP block' : c.kind === 'list' ? 'list' : 'custom rules'
+  const what = c.kind === 'rule' ? 'rule' : c.kind === 'ip' ? 'IP block' : c.kind === 'list' ? 'list' : c.kind === 'group' ? 'group' : 'custom rules'
   switch (c.change) {
     case 'on':
       return 'Turned custom rules on'
@@ -190,11 +191,14 @@ type Length = (typeof LENGTHS)[number]['value']
 
 /** Attack mode's state: on, and until when. */
 export function useAttackMode(project: string) {
+  // The loader's query streams behind the page: the browser can have it before it hydrates what
+  // the server drew without it.
+  const hydrated = useHydrated()
   const query = useQuery(q.firewallMitigations(project))
   const now = useNow(query.data?.now ?? 0, 30_000)
   const end = untilSeconds(query.data?.attack_mode_until)
   const on = !!query.data?.attack_mode && !!end && end > now
-  return { ...query, now, end: on ? end : null, on }
+  return { ...query, data: hydrated ? query.data : undefined, now, end: hydrated && on ? end : null, on: hydrated && on }
 }
 
 /** On the page header: attack mode's state, and the way to turn it on or off. */

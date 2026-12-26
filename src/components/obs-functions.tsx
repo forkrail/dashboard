@@ -4,7 +4,7 @@ import { keepPreviousData, useQuery, useSuspenseQuery } from '@tanstack/react-qu
 import { q } from '#/lib/api'
 import type { Range } from '#/lib/data/types'
 import type { StartStats } from '#/lib/next'
-import { compact, ms, num, pct, rate } from '#/lib/format'
+import { compact, ms, msFrom0, num, pct, rate } from '#/lib/format'
 import { cn } from '#/lib/utils'
 import { Legend, Lines, StackedColumns } from './charts'
 import { Panel, PanelHeader } from './common'
@@ -74,7 +74,7 @@ export function FunctionsTab({ project, range }: { project?: string; range: Rang
           <StackedColumns points={f.series.map((p) => ({ t: p.t, values: [p.ok, p.client, p.server] }))} series={STATUS_SERIES} bucketMs={f.bucketMs} height={200} />
         </ChartCard>
         <ChartCard title="Duration" description="Router to response, function requests only" legend={<Legend series={LATENCY_SERIES} />}>
-          <Lines points={f.series.map((p) => ({ t: p.t, values: [p.p50, p.p75, p.p95] }))} series={LATENCY_SERIES} bucketMs={f.bucketMs} format={ms} label="Function duration p50, p75 and p95" height={200} />
+          <Lines points={f.series.map((p) => ({ t: p.t, values: [p.p50, p.p75, p.p95] }))} series={LATENCY_SERIES} bucketMs={f.bucketMs} format={msFrom0} label="Function duration p50, p75 and p95" height={200} />
         </ChartCard>
       </div>
       <WorkerStarts s={s} />
@@ -164,7 +164,7 @@ function WorkerStarts({ s }: { s: StartStats | undefined }) {
             <Legend series={COLD_SERIES} />
           </div>
           {cold ? (
-            <Lines points={s.series.map((p) => ({ t: p.t, values: [p.coldP50Ms, p.coldP95Ms] }))} series={COLD_SERIES} bucketMs={s.bucketMs} format={ms} label="Cold start wait p50 and p95" height={180} />
+            <Lines points={s.series.map((p) => ({ t: p.t, values: [p.coldP50Ms, p.coldP95Ms] }))} series={COLD_SERIES} bucketMs={s.bucketMs} format={msFrom0} label="Cold start wait p50 and p95" height={180} />
           ) : (
             <p className="flex h-[180px] items-center justify-center text-sm text-muted-foreground">No cold start in this window</p>
           )}

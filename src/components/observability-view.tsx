@@ -4,7 +4,7 @@ import { keepPreviousData, useQuery, useSuspenseQuery } from '@tanstack/react-qu
 
 import { q } from '#/lib/api'
 import type { Range } from '#/lib/data/types'
-import { bytes, compact, countryName, flag, ms, num, pct, rate } from '#/lib/format'
+import { bytes, compact, countryName, flag, ms, msFrom0, num, pct, rate } from '#/lib/format'
 import { cn } from '#/lib/utils'
 import { BarList, Legend, Lines, StackedColumns } from './charts'
 import { LoadMore, Panel, PanelHeader } from './common'
@@ -58,7 +58,7 @@ export function ObservabilityView({ project, range }: { project?: string; range:
           />
         </MetricCard>
         <MetricCard title="Duration" value={ms(obs.totals.p75Ms)} sub={`p75, router to response · p95 ${ms(obs.totals.p95Ms)} · p50 ${ms(obs.totals.p50Ms)}`} legend={<Legend series={LATENCY_SERIES} />}>
-          <Lines points={obs.series.map((s) => ({ t: s.t, values: [s.p50, s.p75, s.p95] }))} series={LATENCY_SERIES} bucketMs={obs.bucketMs} format={ms} label="Latency p50, p75 and p95" height={200} />
+          <Lines points={obs.series.map((s) => ({ t: s.t, values: [s.p50, s.p75, s.p95] }))} series={LATENCY_SERIES} bucketMs={obs.bucketMs} format={msFrom0} label="Latency p50, p75 and p95" height={200} />
         </MetricCard>
         <ColdStarts project={project} range={range} />
       </div>

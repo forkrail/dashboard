@@ -4,7 +4,7 @@ import { RedirectsView } from '#/components/redirects-view'
 import { q } from '#/lib/api'
 import { PanelSkeleton, ToolbarSkeleton } from '#/components/skeletons'
 
-export const Route = createFileRoute('/_app/projects/$project/routing/redirects')({
+export const Route = createFileRoute('/_app/projects/$project/cdn/redirects')({
   loader: ({ context, params }) => {
     void context.queryClient.prefetchQuery(q.routingVersions(params.project, 'redirects'))
     void context.queryClient.prefetchInfiniteQuery(q.redirects(params.project))

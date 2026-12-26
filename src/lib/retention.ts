@@ -27,6 +27,7 @@ export type Exception =
   | 'custom_domain'
   | 'active_branch'
   | 'newest_failed'
+  | 'workflow_runs'
 
 /** What the policy does with one deployment. */
 export type Decision = {
@@ -126,6 +127,7 @@ export const EXCEPTION_WORDS: Record<Exception, string> = {
   custom_domain: 'A preview with a custom domain',
   active_branch: 'The latest preview of a branch that still exists',
   newest_failed: 'Among the 10 newest that failed or were canceled',
+  workflow_runs: 'Workflow runs are waiting on it',
 }
 
 const PROJECT = /^[a-z0-9-]{1,40}$/

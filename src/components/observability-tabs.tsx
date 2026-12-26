@@ -48,7 +48,8 @@ export function useObsRange(): Range {
   return isRange(search.range) ? search.range : '24h'
 }
 
-export const rangeSearch = (s: Record<string, unknown>): { range?: Range } => (isRange(s.range) && s.range !== '24h' ? { range: s.range } : {})
+/** The routes read it in their search, which sits in the router's main file: so it's in lib/observability.ts. */
+export { rangeSearch } from '#/lib/observability'
 
 /** A project's Middleware tab is for Next.js, whose middleware the routers run; every project's tabs show all. */
 export function ObsTabs({ project }: { project?: string }) {

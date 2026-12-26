@@ -3,7 +3,7 @@ import { keepPreviousData, useQuery, useSuspenseQuery } from '@tanstack/react-qu
 
 import { q } from '#/lib/api'
 import type { Range } from '#/lib/data/types'
-import { bytes, compact, ms, num, rate } from '#/lib/format'
+import { bytes, compact, ms, msFrom0, num, rate } from '#/lib/format'
 import { cn } from '#/lib/utils'
 import { Legend, Lines, StackedColumns } from './charts'
 import { ChartCard, ObsEmpty, ObsSkeleton, StatStrip, TD, TH, TR, TablePanel, shareOf, useFirstRows } from './observability-tabs'
@@ -52,7 +52,7 @@ export function ExternalTab({ project, range }: { project?: string; range: Range
           <StackedColumns points={x.series.map((p) => ({ t: p.t, values: [p.ok, p.failed] }))} series={CALL_SERIES} bucketMs={x.bucketMs} height={200} />
         </ChartCard>
         <ChartCard title="Duration" description="To the end of the answer" legend={<Legend series={LATENCY_SERIES} />}>
-          <Lines points={x.series.map((p) => ({ t: p.t, values: [p.p50, p.p95] }))} series={LATENCY_SERIES} bucketMs={x.bucketMs} format={ms} label="Call duration p50 and p95" height={200} />
+          <Lines points={x.series.map((p) => ({ t: p.t, values: [p.p50, p.p95] }))} series={LATENCY_SERIES} bucketMs={x.bucketMs} format={msFrom0} label="Call duration p50 and p95" height={200} />
         </ChartCard>
       </div>
       <TablePanel

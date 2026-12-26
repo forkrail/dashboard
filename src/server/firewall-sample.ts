@@ -36,6 +36,8 @@ import {
   noCounts,
 } from '../lib/firewall.ts'
 import type { FirewallOp } from './control.ts'
+import { sampleDefaultRules, setSampleDefaultRule, setSampleDefaultRules } from './default-rules-sample.ts'
+import { annotateGroupMoves, applyGroupChange, tidyGroups } from '../lib/rule-groups.ts'
 
 const MIN = 60_000
 const HOUR = 60 * MIN
@@ -200,7 +202,7 @@ function describe(s: State) {
 function diff(a: FwConfig, b: FwConfig): FwChange[] {
   const out: FwChange[] = []
   if (a.firewallEnabled !== b.firewallEnabled) out.push({ kind: 'firewall', change: b.firewallEnabled ? 'on' : 'off' })
-  const entries = <T extends { id: string }>(kind: 'rule' | 'ip', xs: T[], ys: T[], label: (x: T) => string) => {
+  const entries = <T extends { id: string }>(kind: 'rule' | 'ip' | 'group', xs: T[], ys: T[], label: (x: T) => string) => {
     ys.forEach((y, i) => {
       const j = xs.findIndex((x) => x.id === y.id)
       if (j < 0) out.push({ kind, change: 'added', id: y.id, label: label(y), after: y })
@@ -211,6 +213,8 @@ function diff(a: FwConfig, b: FwConfig): FwChange[] {
   }
   entries('rule', a.rules, b.rules, (r) => r.name)
   entries('ip', a.ips, b.ips, (r) => `${r.ip} on ${r.hostname}`)
+  entries('group', a.groups ?? [], b.groups ?? [], (g) => g.name)
+  annotateGroupMoves(a, b, out)
   return out
 }
 
@@ -327,6 +331,8 @@ function apply(c: FwConfig, change: { action: string; id?: string; value?: unkno
   }
   const ruleKey = (r: FwRule): [string, string] => [r.id, r.name]
   const ipKey = (r: IpBlock): [string, string] => [r.id, r.ip]
+  const grouped = applyGroupChange(c, change, () => `group_${randomHex(6)}`)
+  if (grouped !== undefined) return grouped
   switch (change.action) {
     case 'firewallEnabled':
       if (typeof change.value !== 'boolean') throw new Error('firewallEnabled takes true or false')
@@ -340,6 +346,9 @@ function apply(c: FwConfig, change: { action: string; id?: string; value?: unkno
     case 'rules.update': {
       const at = find(c.rules, id(), ruleKey, 'rule')
       const rule = { active: true, ...(change.value as Partial<FwRule>), id: c.rules[at].id } as FwRule
+      // Its group changes with rules.group alone.
+      if (c.rules[at].group) rule.group = c.rules[at].group
+      else delete rule.group
       c.rules[at] = rule
       return `changed rule ${JSON.stringify(rule.name)}`
     }
@@ -393,6 +402,7 @@ function apply(c: FwConfig, change: { action: string; id?: string; value?: unkno
 function stage(s: State, config: FwConfig, actor: string, note: string) {
   for (const r of config.rules) if (!r.id) r.id = `rule_${randomHex(6)}`
   for (const x of config.ips) if (!x.id) x.id = `ip_${randomHex(6)}`
+  tidyGroups(config, () => `group_${randomHex(6)}`)
   validate(config)
   const v: Stored = { id: `v_${randomHex(6)}`, count: config.rules.length + config.ips.length, created: iso(Date.now()), created_by: actor, note, published: null, live: false, staging: false, config }
   s.versions.unshift(v)
@@ -519,7 +529,8 @@ function test(config: FwConfig, o: Extract<FirewallOp, { op: 'test' }>) {
 /** One op, as the control function answers it. */
 export async function firewallSample(project: string | null, op: FirewallOp, actor: string): Promise<{ ok: true; result: unknown } | { ok: false; error: string }> {
   try {
-    if (op.op === 'limits') return { ok: true, result: { project: null, limits: setLimits(op, actor) } }
+    if (!project && op.op === 'limits') return { ok: true, result: { project: null, limits: setLimits(op, actor) } }
+    if (!project && op.op === 'mitigations') return { ok: true, result: { project: null, limits: limitsView() } }
     if (!project) throw new Error('name a project')
     return { ok: true, result: run(project, op, actor) }
   } catch (e) {
@@ -548,7 +559,7 @@ function run(project: string, op: FirewallOp, actor: string): unknown {
     }
     case 'replace': {
       const config = clone(op.config) as FwConfig
-      return stage(s, { firewallEnabled: config.firewallEnabled ?? true, rules: config.rules ?? [], ips: config.ips ?? [], lists: config.lists }, actor, `set ${config.rules?.length ?? 0} rules and ${config.ips?.length ?? 0} IP blocks`)
+      return stage(s, { firewallEnabled: config.firewallEnabled ?? true, rules: config.rules ?? [], ips: config.ips ?? [], lists: config.lists, groups: config.groups }, actor, `set ${config.rules?.length ?? 0} rules and ${config.ips?.length ?? 0} IP blocks`)
     }
     case 'diff': {
       const from = op.from ? pick(s, op.from) : versionOf(s, s.live)
@@ -566,7 +577,11 @@ function run(project: string, op: FirewallOp, actor: string): unknown {
     case 'test':
       return test(pick(s, op.version)?.config ?? { firewallEnabled: true, rules: [], ips: [] }, op)
     case 'mitigations':
-      return { ...clone(m), limits: limitsView() }
+      return { ...clone(m), limits: projectLimitsView(project), default_rules: sampleDefaultRules(project) }
+    case 'default_rules':
+      return { ...clone(m), limits: projectLimitsView(project), default_rules: setSampleDefaultRules(project, op.on, actor) }
+    case 'default_rule':
+      return { ...clone(m), limits: projectLimitsView(project), default_rules: setSampleDefaultRule(project, op.id, op.on, actor) }
     case 'attack_mode':
       if (op.off) Object.assign(m, { attack_mode: false, attack_mode_until: null })
       else {
@@ -597,7 +612,7 @@ function run(project: string, op: FirewallOp, actor: string): unknown {
     case 'resume':
       throw new Error('the system mitigations are paused for the whole install: use --install')
     case 'limits':
-      throw new Error("the system mitigations' limits are the whole install's: use --install")
+      return { ...clone(m), limits: setProjectLimits(project, op), default_rules: sampleDefaultRules(project) }
   }
 }
 
@@ -623,6 +638,32 @@ function setLimits(op: Extract<FirewallOp, { op: 'limits' }>, _actor: string): S
   }
   installLimits = next
   return limitsView()
+}
+
+/* ── a project's own limits, in place of the install's ───────── */
+
+/** The most a project may set (crates/common/src/routes.rs `PROJECT_SHIELD_MAX`). */
+const PROJECT_MAX = { connections: 4_096, requests: 200_000 }
+const projectLimits = new Map<string, Partial<typeof SHIELD_DEFAULTS>>()
+
+function projectLimitsView(project: string): ShieldLimits {
+  const install = { ...SHIELD_DEFAULTS, ...installLimits }
+  const own = projectLimits.get(project) ?? {}
+  return { ...install, ...own, window_s: 10, defaults: install, custom: Object.keys(own).length > 0, project, max: { ...PROJECT_MAX } }
+}
+
+function setProjectLimits(project: string, op: Extract<FirewallOp, { op: 'limits' }>): ShieldLimits {
+  const next: Partial<typeof SHIELD_DEFAULTS> = op.reset ? {} : { ...(projectLimits.get(project) ?? {}) }
+  for (const k of ['connections', 'requests', 'block_s'] as const) {
+    const v = op[k]
+    if (v === undefined) continue
+    const [lo, hi] = k === 'block_s' ? SHIELD_RANGES.block_s : [SHIELD_RANGES[k][0], PROJECT_MAX[k]]
+    if (v < lo || v > hi) throw new Error(`a project's own limits are at most ${PROJECT_MAX.connections} connections and ${PROJECT_MAX.requests} requests per address in 10 seconds`)
+    next[k] = v
+  }
+  if (Object.keys(next).length) projectLimits.set(project, next)
+  else projectLimits.delete(project)
+  return projectLimitsView(project)
 }
 
 /* ── made-up traffic ─────────────────────────────────────────── */
