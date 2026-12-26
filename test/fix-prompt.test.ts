@@ -10,30 +10,31 @@ import { OPEN_IN, fixPrompt, hiddenLines, hideSecrets, openLink, type OpenIn } f
 
 test('secrets by their shape are hidden', () => {
   const secrets = [
-    // (Joined, so that nothing looking for keys in the source takes these samples for real ones.)
+    // Made up, every one, and each split in two: a sample written whole looks like a leaked key to
+    // GitHub's secret scanning, and to the scan before the source is published.
     'AKIA' + 'IOSFODNN7EXAMPLE',
     'ghp_' + '0123456789abcdefghijABCDEFGHIJ012345',
     'ghs_' + '0123456789abcdefghijABCDEFGHIJ012345',
     'github_pat_' + '11ABCDEFG0123456789_abcdefghijklmnop',
-    'glpat-abcdefghij0123456789',
+    'glpat-' + 'abcdefghij0123456789',
     'xoxb-' + '1234567890-abcdefghij',
-    'sk-ant-api03-abcdefghijklmnopqrstuvwxyz012345',
-    'sk-proj-abcdefghijklmnopqrstuvwxyz012345',
-    'sk_live_51Habcdefghij0123456789',
-    'rk_test_51Habcdefghij0123456789',
-    'whsec_abcdefghijklmnop0123456789',
-    'AIzaSyA-abcdefghijklmnopqrstuvwxyz01234',
-    'npm_abcdefghijklmnopqrstuvwxyz0123456789',
-    'SG.abcdefghijklmnop0123.abcdefghijklmnopqrstuvwxyz0123456789',
-    'frk_abcdefghijklmnop0123456789',
-    'frm_abcdefghijklmnop0123456789',
+    'sk-ant-' + 'api03-abcdefghijklmnopqrstuvwxyz012345',
+    'sk-proj-' + 'abcdefghijklmnopqrstuvwxyz012345',
+    'sk_live_' + '51Habcdefghij0123456789',
+    'rk_test_' + '51Habcdefghij0123456789',
+    'whsec_' + 'abcdefghijklmnop0123456789',
+    'AIza' + 'SyA-abcdefghijklmnopqrstuvwxyz01234',
+    'npm_' + 'abcdefghijklmnopqrstuvwxyz0123456789',
+    'SG.' + 'abcdefghijklmnop0123.abcdefghijklmnopqrstuvwxyz0123456789',
+    'frk_' + 'abcdefghijklmnop0123456789',
+    'frm_' + 'abcdefghijklmnop0123456789',
     'vercel_blob_rw_' + 's0123456789abcdef_ab12cd34' + '0123456789abcdef0123456789abcdef',
     'vercel_blob_client_' + 's0123456789abcdef_' + 'MDEyMzQ1Njc4OWFiY2RlZg==',
     'napi_' + 'abcdefghij0123456789abcdefghij',
     'npg_' + 'aB3dE5fG7hJ9',
     'sbp_' + '0123456789abcdef0123456789abcdef01234567',
     'sb_secret_' + 'abcdefghij0123456789_AbCdEf',
-    'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U',
+    'eyJhbGciOiJIUzI1NiJ9.' + 'eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U',
   ]
   for (const s of secrets) {
     const out = hideSecrets(`  got ${s} here`)
@@ -44,7 +45,7 @@ test('secrets by their shape are hidden', () => {
 
 test('secrets by where they sit are hidden, with what names them kept', () => {
   assert.equal(hideSecrets('connecting to postgres://app:s3cr3t-pass@db.example.com:5432/app'), 'connecting to postgres://app:[hidden]@db.example.com:5432/app')
-  assert.equal(hideSecrets('mongodb+srv://me:p%40ss@cluster0.mongodb.net'), 'mongodb+srv://me:[hidden]@cluster0.mongodb.net')
+  assert.equal(hideSecrets('mongodb+srv://' + 'me:p%40ss@cluster0.mongodb.net'), 'mongodb+srv://' + 'me:[hidden]@cluster0.mongodb.net')
   assert.equal(hideSecrets(`git clone https://x-access-token:${'ghs_' + '0123456789abcdefghijABCDEFGHIJ012345'}@github.com/a/b`), 'git clone https://x-access-token:[hidden]@github.com/a/b')
   assert.equal(hideSecrets('Authorization: Bearer abc123def456ghi789'), 'Authorization: Bearer [hidden]')
   assert.equal(hideSecrets('DB_PASSWORD=hunter22 NODE_ENV=production'), 'DB_PASSWORD=[hidden] NODE_ENV=production')
